@@ -50,14 +50,14 @@ impl Stake {
         clock: &Clock,
         treasury: &mut Treasury,
         vesting: &mut Vesting,
-    ) -> u64 {
-        self.update_rewards(clock, treasury, vesting);
+    ) -> Result<u64, ProgramError> {
+        self.update_rewards(clock, treasury, vesting)?;
         let amount = self.rewards.min(amount);
         if amount > 0 {
             self.rewards -= amount;
             self.last_claim_at = clock.unix_timestamp;
         }
-        amount
+        Ok(amount)
     }
 
     pub fn deposit(
@@ -67,15 +67,15 @@ impl Stake {
         treasury: &mut Treasury,
         sender: &TokenAccount,
         vesting: &mut Vesting,
-    ) -> u64 {
-        self.update_rewards(clock, treasury, vesting);
+    ) -> Result<u64, ProgramError> {
+        self.update_rewards(clock, treasury, vesting)?;
         let amount = sender.amount().min(amount);
         if amount > 0 {
             self.balance += amount;
             self.last_deposit_at = clock.unix_timestamp;
             treasury.total_staked += amount;
         }
-        amount
+        Ok(amount)
     }
 
     pub fn withdraw(
@@ -84,15 +84,15 @@ impl Stake {
         clock: &Clock,
         treasury: &mut Treasury,
         vesting: &mut Vesting,
-    ) -> u64 {
-        self.update_rewards(clock, treasury, vesting);
+    ) -> Result<u64, ProgramError> {
+        self.update_rewards(clock, treasury, vesting)?;
         let amount = self.balance.min(amount);
         if amount > 0 {
             self.balance -= amount;
             self.last_withdraw_at = clock.unix_timestamp;
             treasury.total_staked -= amount;
         }
-        amount
+        Ok(amount)
     }
 
     pub fn update_rewards(
@@ -100,9 +100,9 @@ impl Stake {
         clock: &Clock,
         treasury: &mut Treasury,
         vesting: &mut Vesting,
-    ) {
+    ) -> Result<(), ProgramError> {
         // Vest any unvested ORE into the treasury.
-        vesting.vest(&clock, treasury);
+        vesting.vest(clock, treasury)?;
 
         // Accumulate rewards, weighted by stake balance.
         if treasury.rewards_factor > self.rewards_factor {
@@ -114,6 +114,7 @@ impl Stake {
 
         // Update this stake account's last seen rewards factor.
         self.rewards_factor = treasury.rewards_factor;
+        Ok(())
     }
 }
 
@@ -177,7 +178,7 @@ mod tests {
         // Simulate a distribution: rewards_factor = 1000/100 = 10 per unit
         t.rewards_factor = Numeric::from_fraction(1000, 100);
 
-        s.update_rewards(&clock(100), &mut t, &mut v);
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
 
         // 100 balance * 10 per unit = 1000 rewards
         assert_eq!(s.rewards, 1000);
@@ -193,7 +194,7 @@ mod tests {
 
         t.rewards_factor = Numeric::from_fraction(1000, 100);
 
-        s.update_rewards(&clock(100), &mut t, &mut v);
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
 
         assert_eq!(s.rewards, 0);
         assert_eq!(s.lifetime_rewards, 0);
@@ -206,11 +207,11 @@ mod tests {
         let mut s = new_stake(100);
 
         t.rewards_factor = Numeric::from_fraction(1000, 100);
-        s.update_rewards(&clock(100), &mut t, &mut v);
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
         assert_eq!(s.rewards, 1000);
 
         // Call again with no new distribution
-        s.update_rewards(&clock(200), &mut t, &mut v);
+        s.update_rewards(&clock(200), &mut t, &mut v).unwrap();
         assert_eq!(s.rewards, 1000); // unchanged
         assert_eq!(s.lifetime_rewards, 1000);
     }
@@ -226,8 +227,8 @@ mod tests {
         // Distribute 3000 tokens
         t.rewards_factor = Numeric::from_fraction(3000, 300);
 
-        s1.update_rewards(&clock(100), &mut t, &mut v);
-        s2.update_rewards(&clock(100), &mut t, &mut v);
+        s1.update_rewards(&clock(100), &mut t, &mut v).unwrap();
+        s2.update_rewards(&clock(100), &mut t, &mut v).unwrap();
 
         assert_eq!(s1.rewards, 1000);
         assert_eq!(s2.rewards, 2000);
@@ -241,12 +242,12 @@ mod tests {
 
         // First distribution: 500
         t.rewards_factor = Numeric::from_fraction(500, 100);
-        s.update_rewards(&clock(100), &mut t, &mut v);
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
         assert_eq!(s.rewards, 500);
 
         // Second distribution: 300 more
         t.rewards_factor += Numeric::from_fraction(300, 100);
-        s.update_rewards(&clock(200), &mut t, &mut v);
+        s.update_rewards(&clock(200), &mut t, &mut v).unwrap();
         assert_eq!(s.rewards, 800);
         assert_eq!(s.lifetime_rewards, 800);
     }
@@ -262,7 +263,8 @@ mod tests {
         let mut s = new_stake(100);
 
         // At half vesting period, 1800 should have vested
-        s.update_rewards(&clock(ONE_HOUR / 2), &mut t, &mut v);
+        s.update_rewards(&clock(ONE_HOUR / 2), &mut t, &mut v)
+            .unwrap();
 
         assert_eq!(v.vested_amount, 1800);
         assert_eq!(s.rewards, 1800); // 100% of pool
@@ -280,7 +282,7 @@ mod tests {
         s.rewards = 500;
         s.rewards_factor = t.rewards_factor;
 
-        let claimed = s.claim(500, &clock(1000), &mut t, &mut v);
+        let claimed = s.claim(500, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(claimed, 500);
         assert_eq!(s.rewards, 0);
         assert_eq!(s.last_claim_at, 1000);
@@ -294,7 +296,7 @@ mod tests {
         s.rewards = 500;
         s.rewards_factor = t.rewards_factor;
 
-        let claimed = s.claim(200, &clock(1000), &mut t, &mut v);
+        let claimed = s.claim(200, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(claimed, 200);
         assert_eq!(s.rewards, 300);
         assert_eq!(s.last_claim_at, 1000);
@@ -308,7 +310,7 @@ mod tests {
         s.rewards = 500;
         s.rewards_factor = t.rewards_factor;
 
-        let claimed = s.claim(9999, &clock(1000), &mut t, &mut v);
+        let claimed = s.claim(9999, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(claimed, 500);
         assert_eq!(s.rewards, 0);
     }
@@ -322,7 +324,7 @@ mod tests {
         s.rewards_factor = t.rewards_factor;
         s.last_claim_at = 42;
 
-        let claimed = s.claim(u64::MAX, &clock(1000), &mut t, &mut v);
+        let claimed = s.claim(u64::MAX, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(claimed, 0);
         assert_eq!(s.last_claim_at, 42); // unchanged
     }
@@ -338,7 +340,7 @@ mod tests {
         let mut s = new_stake(100);
         s.rewards_factor = t.rewards_factor;
 
-        let withdrawn = s.withdraw(100, &clock(1000), &mut t, &mut v);
+        let withdrawn = s.withdraw(100, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(withdrawn, 100);
         assert_eq!(s.balance, 0);
         assert_eq!(t.total_staked, 0);
@@ -352,7 +354,7 @@ mod tests {
         let mut s = new_stake(100);
         s.rewards_factor = t.rewards_factor;
 
-        let withdrawn = s.withdraw(40, &clock(1000), &mut t, &mut v);
+        let withdrawn = s.withdraw(40, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(withdrawn, 40);
         assert_eq!(s.balance, 60);
         assert_eq!(t.total_staked, 60);
@@ -365,7 +367,7 @@ mod tests {
         let mut s = new_stake(100);
         s.rewards_factor = t.rewards_factor;
 
-        let withdrawn = s.withdraw(9999, &clock(1000), &mut t, &mut v);
+        let withdrawn = s.withdraw(9999, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(withdrawn, 100);
         assert_eq!(s.balance, 0);
     }
@@ -378,7 +380,7 @@ mod tests {
         s.rewards_factor = t.rewards_factor;
         s.last_withdraw_at = 42;
 
-        let withdrawn = s.withdraw(100, &clock(1000), &mut t, &mut v);
+        let withdrawn = s.withdraw(100, &clock(1000), &mut t, &mut v).unwrap();
         assert_eq!(withdrawn, 0);
         assert_eq!(s.last_withdraw_at, 42); // unchanged
     }
@@ -394,7 +396,9 @@ mod tests {
         let mut s = new_stake(100);
 
         // Withdraw at half vesting -- should accrue rewards before withdrawing
-        let withdrawn = s.withdraw(100, &clock(ONE_HOUR / 2), &mut t, &mut v);
+        let withdrawn = s
+            .withdraw(100, &clock(ONE_HOUR / 2), &mut t, &mut v)
+            .unwrap();
         assert_eq!(withdrawn, 100);
         assert_eq!(s.rewards, 1800); // rewards from vesting were captured
         assert_eq!(s.balance, 0);
@@ -418,12 +422,12 @@ mod tests {
         t.rewards_factor = Numeric::from_fraction(500, 1000);
 
         // Claim all
-        let claimed = s.claim(u64::MAX, &clock(100), &mut t, &mut v);
+        let claimed = s.claim(u64::MAX, &clock(100), &mut t, &mut v).unwrap();
         assert_eq!(claimed, 500);
         assert_eq!(s.rewards, 0);
 
         // Withdraw all
-        let withdrawn = s.withdraw(u64::MAX, &clock(200), &mut t, &mut v);
+        let withdrawn = s.withdraw(u64::MAX, &clock(200), &mut t, &mut v).unwrap();
         assert_eq!(withdrawn, 1000);
         assert_eq!(s.balance, 0);
         assert_eq!(t.total_staked, 0);
@@ -449,7 +453,7 @@ mod tests {
         // Second distribution
         t.rewards_factor += Numeric::from_fraction(1000, 200);
 
-        s.update_rewards(&clock(100), &mut t, &mut v);
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
 
         // Should only get share of second distribution: 100/200 * 1000 = 500
         assert_eq!(s.rewards, 500);

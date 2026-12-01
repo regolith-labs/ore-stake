@@ -70,7 +70,7 @@ async fn log_stake(
     let mut vesting = get_vesting(rpc).await?;
     let staker_address = ore_stake_api::state::stake_pda(authority).0;
     let mut stake = get_stake(rpc, authority).await?;
-    stake.update_rewards(&clock, &mut treasury, &mut vesting);
+    stake.update_rewards(&clock, &mut treasury, &mut vesting)?;
     println!("Stake");
     println!("  address: {}", staker_address);
     println!("  authority: {}", authority);
@@ -135,7 +135,7 @@ async fn log_stakes_by_authority(
     );
     let mut rewards = 0;
     for (address, mut stake) in accounts {
-        stake.update_rewards(&clock, &mut treasury, &mut vesting);
+        stake.update_rewards(&clock, &mut treasury, &mut vesting)?;
         println!();
         println!("Stake");
         println!("  address: {}", address);
@@ -213,7 +213,7 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         }
 
         // Update rewards to get current owed amount.
-        stake.update_rewards(&clock, &mut treasury, &mut vesting);
+        stake.update_rewards(&clock, &mut treasury, &mut vesting)?;
         total_balance += stake.balance;
         total_rewards += stake.rewards;
 

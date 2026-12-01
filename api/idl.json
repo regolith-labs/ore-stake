@@ -866,6 +866,11 @@
             "code": 1,
             "name": "InsufficientReserves",
             "msg": "Insufficient reserves"
+        },
+        {
+            "code": 2,
+            "name": "Overflow",
+            "msg": "Arithmetic overflow"
         }
     ],
     "metadata": {
