@@ -79,7 +79,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
     }
 
     // Deposit into stake account.
-    let amount = stake.deposit(amount, &clock, treasury, &sender, vesting);
+    let amount = stake.deposit(amount, &clock, treasury, &sender, vesting)?;
 
     // Transfer ORE to stake token account.
     transfer(

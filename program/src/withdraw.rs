@@ -52,7 +52,7 @@ pub fn process_withdraw(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramRes
     }
 
     // Withdraw from stake account.
-    let amount = stake.withdraw(amount, &clock, treasury, vesting);
+    let amount = stake.withdraw(amount, &clock, treasury, vesting)?;
 
     // Transfer ORE to recipient.
     transfer_signed(

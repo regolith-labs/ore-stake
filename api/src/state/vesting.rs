@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use steel::*;
 
 use super::{OreAccount, Treasury, ONE_HOUR};
+use crate::error::OreStakeError;
 
 /// Vesting account tracks reward vesting into the treasury.
 #[repr(C)]
@@ -18,20 +19,26 @@ pub struct Vesting {
 }
 
 impl Vesting {
-    pub fn vest(&mut self, clock: &Clock, treasury: &mut Treasury) -> u64 {
+    pub fn vest(&mut self, clock: &Clock, treasury: &mut Treasury) -> Result<u64, ProgramError> {
         if clock.unix_timestamp < self.start_time {
-            return 0;
+            return Ok(0);
         }
         let time_elapsed = clock.unix_timestamp - self.start_time;
-        let vested_amount = self
-            .initial_amount
-            .min(((self.initial_amount as u128 * time_elapsed as u128) / ONE_HOUR as u128) as u64);
-        let amount = vested_amount - self.vested_amount;
+        // A completed hour is fully vested. The linear product is only evaluated
+        // before then, where the result is strictly less than initial_amount.
+        let vested_amount = if time_elapsed >= ONE_HOUR {
+            self.initial_amount
+        } else {
+            ((self.initial_amount as u128 * time_elapsed as u128) / ONE_HOUR as u128) as u64
+        };
+        let amount = vested_amount
+            .checked_sub(self.vested_amount)
+            .ok_or(OreStakeError::Overflow)?;
         if treasury.total_staked > 0 {
             treasury.rewards_factor += Numeric::from_fraction(amount, treasury.total_staked);
         }
         self.vested_amount = vested_amount;
-        amount
+        Ok(amount)
     }
 }
 
@@ -40,6 +47,7 @@ account!(OreAccount, Vesting);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::OreStakeError;
 
     fn clock(ts: i64) -> Clock {
         Clock {
@@ -72,22 +80,22 @@ mod tests {
         let mut t = treasury(100);
 
         // 25% elapsed
-        let amount = v.vest(&clock(ONE_HOUR / 4), &mut t);
+        let amount = v.vest(&clock(ONE_HOUR / 4), &mut t).unwrap();
         assert_eq!(amount, 900);
         assert_eq!(v.vested_amount, 900);
 
         // 50% elapsed (incremental)
-        let amount = v.vest(&clock(ONE_HOUR / 2), &mut t);
+        let amount = v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap();
         assert_eq!(amount, 900);
         assert_eq!(v.vested_amount, 1800);
 
         // 75% elapsed
-        let amount = v.vest(&clock(3 * ONE_HOUR / 4), &mut t);
+        let amount = v.vest(&clock(3 * ONE_HOUR / 4), &mut t).unwrap();
         assert_eq!(amount, 900);
         assert_eq!(v.vested_amount, 2700);
 
         // 100% elapsed
-        let amount = v.vest(&clock(ONE_HOUR), &mut t);
+        let amount = v.vest(&clock(ONE_HOUR), &mut t).unwrap();
         assert_eq!(amount, 900);
         assert_eq!(v.vested_amount, 3600);
         assert_eq!(v.vested_amount, v.initial_amount);
@@ -99,12 +107,12 @@ mod tests {
         let mut t = treasury(100);
 
         // 2x ONE_HOUR -- should still cap at initial_amount
-        let amount = v.vest(&clock(2 * ONE_HOUR), &mut t);
+        let amount = v.vest(&clock(2 * ONE_HOUR), &mut t).unwrap();
         assert_eq!(amount, 3600);
         assert_eq!(v.vested_amount, 3600);
 
         // Further calls return 0
-        let amount = v.vest(&clock(3 * ONE_HOUR), &mut t);
+        let amount = v.vest(&clock(3 * ONE_HOUR), &mut t).unwrap();
         assert_eq!(amount, 0);
     }
 
@@ -113,7 +121,7 @@ mod tests {
         let mut v = vesting(3600, 1000);
         let mut t = treasury(100);
 
-        let amount = v.vest(&clock(500), &mut t);
+        let amount = v.vest(&clock(500), &mut t).unwrap();
         assert_eq!(amount, 0);
         assert_eq!(v.vested_amount, 0);
         assert_eq!(t.rewards_factor, Numeric::ZERO);
@@ -124,7 +132,7 @@ mod tests {
         let mut v = vesting(3600, 1000);
         let mut t = treasury(100);
 
-        let amount = v.vest(&clock(1000), &mut t);
+        let amount = v.vest(&clock(1000), &mut t).unwrap();
         assert_eq!(amount, 0);
         assert_eq!(v.vested_amount, 0);
     }
@@ -134,7 +142,7 @@ mod tests {
         let mut v = vesting(3600, 0);
         let mut t = treasury(0); // no stakers
 
-        let amount = v.vest(&clock(ONE_HOUR), &mut t);
+        let amount = v.vest(&clock(ONE_HOUR), &mut t).unwrap();
         assert_eq!(amount, 3600);
         assert_eq!(v.vested_amount, 3600);
         // rewards_factor unchanged -- tokens orphaned by design
@@ -146,7 +154,7 @@ mod tests {
         let mut v = vesting(3600, 0);
         let mut t = treasury(100);
 
-        v.vest(&clock(ONE_HOUR), &mut t);
+        v.vest(&clock(ONE_HOUR), &mut t).unwrap();
 
         // rewards_factor should be 3600/100 = 36
         let expected = Numeric::from_fraction(3600, 100);
@@ -158,10 +166,10 @@ mod tests {
         let mut v = vesting(3600, 0);
         let mut t = treasury(100);
 
-        v.vest(&clock(ONE_HOUR / 2), &mut t);
+        v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap();
         let rf_half = t.rewards_factor;
 
-        v.vest(&clock(ONE_HOUR), &mut t);
+        v.vest(&clock(ONE_HOUR), &mut t).unwrap();
         let rf_full = t.rewards_factor;
 
         // Full vesting rewards_factor should be 2x half
@@ -176,7 +184,7 @@ mod tests {
         let mut v = vesting(0, 0);
         let mut t = treasury(100);
 
-        let amount = v.vest(&clock(ONE_HOUR), &mut t);
+        let amount = v.vest(&clock(ONE_HOUR), &mut t).unwrap();
         assert_eq!(amount, 0);
         assert_eq!(v.vested_amount, 0);
     }
@@ -186,10 +194,10 @@ mod tests {
         let mut v = vesting(3600, 0);
         let mut t = treasury(100);
 
-        let a1 = v.vest(&clock(ONE_HOUR / 2), &mut t);
+        let a1 = v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap();
         let rf1 = t.rewards_factor;
 
-        let a2 = v.vest(&clock(ONE_HOUR / 2), &mut t);
+        let a2 = v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap();
         let rf2 = t.rewards_factor;
 
         assert_eq!(a1, 1800);
@@ -203,7 +211,7 @@ mod tests {
         let mut t = treasury(100);
 
         // First half vests normally
-        v.vest(&clock(ONE_HOUR / 2), &mut t);
+        v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap();
         let rf_after_first = t.rewards_factor;
         assert_eq!(v.vested_amount, 1800);
 
@@ -211,8 +219,52 @@ mod tests {
         t.total_staked = 0;
 
         // Second half vests but rewards_factor doesn't change
-        v.vest(&clock(ONE_HOUR), &mut t);
+        v.vest(&clock(ONE_HOUR), &mut t).unwrap();
         assert_eq!(v.vested_amount, 3600);
         assert_eq!(t.rewards_factor, rf_after_first);
+    }
+
+    #[test]
+    fn test_vest_far_future_does_not_overflow() {
+        // 10_000 ORE. The linear product wraps u64 about 2.1 years after start.
+        let initial: u64 = 1_000_000_000_000_000;
+        let mut v = vesting(initial, 0);
+        let mut t = treasury(1_000);
+
+        let amount = v.vest(&clock(ONE_HOUR), &mut t).unwrap();
+        assert_eq!(amount, initial);
+        assert_eq!(v.vested_amount, initial);
+        let factor_after_hour = t.rewards_factor;
+
+        let fuse = (u128::from(u64::MAX) * ONE_HOUR as u128) / u128::from(initial) + 1;
+        let amount = v.vest(&clock(fuse as i64), &mut t).unwrap();
+        assert_eq!(amount, 0);
+        assert_eq!(v.vested_amount, initial);
+        assert_eq!(t.rewards_factor, factor_after_hour);
+    }
+
+    #[test]
+    fn test_vest_partial_then_far_future_pays_remainder_only() {
+        let mut v = vesting(3600, 0);
+        let mut t = treasury(100);
+
+        assert_eq!(v.vest(&clock(ONE_HOUR / 2), &mut t).unwrap(), 1800);
+        let factor = t.rewards_factor;
+
+        assert_eq!(v.vest(&clock(ONE_HOUR * 10_000), &mut t).unwrap(), 1800);
+        assert_eq!(v.vested_amount, 3600);
+        assert_eq!(t.rewards_factor, factor + Numeric::from_fraction(1800, 100));
+    }
+
+    #[test]
+    fn test_vest_checked_sub_rejects_broken_schedule() {
+        let mut v = vesting(100, 0);
+        v.vested_amount = 150;
+        let mut t = treasury(10);
+
+        let err = v.vest(&clock(ONE_HOUR), &mut t).unwrap_err();
+        assert_eq!(err, OreStakeError::Overflow.into());
+        assert_eq!(v.vested_amount, 150);
+        assert_eq!(t.rewards_factor, Numeric::ZERO);
     }
 }

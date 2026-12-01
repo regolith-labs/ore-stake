@@ -52,7 +52,7 @@ pub fn process_claim(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResult
     }
 
     // Claim yield from stake account.
-    let amount = stake.claim(amount, &clock, treasury, vesting);
+    let amount = stake.claim(amount, &clock, treasury, vesting)?;
 
     // Transfer ORE to recipient.
     transfer_signed(

@@ -36,7 +36,7 @@ pub fn process_compound(accounts: &[AccountInfo<'_>], _data: &[u8]) -> ProgramRe
     ore_stake_program.is_program(&ore_stake_api::ID)?;
 
     // Claim yield from stake account.
-    let amount = stake.claim(u64::MAX, &clock, treasury, vesting);
+    let amount = stake.claim(u64::MAX, &clock, treasury, vesting)?;
 
     // If no yield to compound, return.
     if amount == 0 {
@@ -44,7 +44,7 @@ pub fn process_compound(accounts: &[AccountInfo<'_>], _data: &[u8]) -> ProgramRe
     }
 
     // Deposit into stake account.
-    let amount = stake.deposit(amount, &clock, treasury, &treasury_tokens, vesting);
+    let amount = stake.deposit(amount, &clock, treasury, &treasury_tokens, vesting)?;
 
     // Transfer ORE rewards from treasury to stake deposits.
     transfer_signed(

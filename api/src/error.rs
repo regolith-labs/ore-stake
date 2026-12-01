@@ -8,6 +8,9 @@ pub enum OreStakeError {
 
     #[error("Insufficient reserves")]
     InsufficientReserves = 1,
+
+    #[error("Arithmetic overflow")]
+    Overflow = 2,
 }
 
 error!(OreStakeError);
