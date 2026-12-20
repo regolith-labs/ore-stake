@@ -9,6 +9,9 @@ documentation.workspace = true
 repository.workspace = true
 keywords.workspace = true
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [dependencies]
 bytemuck.workspace = true
 num_enum.workspace = true

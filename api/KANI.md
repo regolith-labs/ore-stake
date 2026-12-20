@@ -1,0 +1,67 @@
+# Kani proofs for `ore-stake-api`
+
+Formal verification harnesses for pure state transitions in `Vesting` and `Stake`.
+They compile only under `cfg(kani)` and do not affect normal, SBF, or `cargo test` builds.
+
+## Install
+
+```bash
+cargo install --locked kani-verifier
+cargo kani setup
+```
+
+Requires network access the first time (`cargo kani setup` downloads the Kani bundle).
+
+## Run
+
+From the workspace root:
+
+```bash
+cargo kani -p ore-stake-api
+```
+
+Harnesses live in `api/src/kani_proofs.rs`.
+
+## Domain constants
+
+| Symbol | Value | Meaning |
+|---|---|---|
+| `MAX_SUPPLY` | `3_000_000 * 10^11` | ORE mint cap (`ore-mint-api`) |
+| `VEST_AMOUNT_MAX` | `10^15` (~10k ORE) | Pure `u64`/`u128` vesting schedule math (subset of `MAX_SUPPLY`) |
+| `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for paths through `Numeric` / I80F48 (vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta) |
+| `ONE_HOUR` | `3600` | Vesting period (seconds) |
+
+## Harnesses
+
+### Vesting
+
+| Harness | Property | `kani::assume` domain |
+|---|---|---|
+| `proof_vest_conservation` | After successful `vest`: `vested <= initial`; delta `<= initial - old_vested`; `vested == old + delta` | well-formed (`vested <= initial <= MAX_SUPPLY`); schedule-consistent at `now` (`schedule_vested_at(now) >= vested`); `start <= now <= start + 2*ONE_HOUR`; `total_staked == 0` |
+| `proof_vest_rewards_factor_mono` | `rewards_factor` non-decreasing when `total_staked > 0` | `vested == 0`; `initial, total_staked` in `1..=NUMERIC_AMOUNT_MAX`; full hour elapsed |
+| `proof_vest_before_start_zero` | `now < start_time` ⇒ delta `0`, vesting unchanged | well-formed; `0 <= now < start_time <= i64::MAX/2` |
+| `proof_vest_at_start_unvested_zero` | `now == start_time` and `vested == 0` ⇒ delta `0` | `initial <= MAX_SUPPLY`; `0 <= start <= i64::MAX/2` |
+| `proof_vest_idempotent_same_timestamp` | Second `vest` at the same `now` returns `0` | well-formed + consistent; starts `vested == 0`; `total_staked == 0` |
+| `proof_distribute_no_deposits_unchanged` | `total_staked == 0` ⇒ `Err(NoDeposits)` and state unchanged | unrestricted vesting + amount |
+| `proof_distribute_fresh_schedule` | Completed schedule ⇒ `start_time = now`, `initial = amount`, `vested = 0` | complete schedule; `now >= ONE_HOUR`; `amount, total_staked <= MAX_SUPPLY`; `total_staked > 0` |
+| `proof_distribute_extend_invariants` | Active extend ⇒ `initial += amount`, `vested` unchanged and `<= initial`, `schedule_vested_at(now) == vested` | fixed mid-point `elapsed = ONE_HOUR/2`; consistent vested; amounts within `NUMERIC_AMOUNT_MAX` |
+
+### Stake
+
+| Harness | Property | `kani::assume` domain |
+|---|---|---|
+| `proof_update_rewards_numeric_accrual` | Rewards non-decreasing; `rewards <= dist`; factor synced; idempotent | `1 <= total_staked <= NUMERIC_AMOUNT_MAX`; `balance <= total_staked`; `dist <= NUMERIC_AMOUNT_MAX`; zero factors / complete vesting |
+| `proof_deposit_updates_balances` | Deposit adds the same `actual = min(amount, sender)` to stake and treasury; `balance <= total_staked` | synced factors; complete vesting; balances/`actual` within `NUMERIC_AMOUNT_MAX` |
+| `proof_withdraw_updates_balances` | Withdraw subtracts the same `actual`; no underflow; `balance <= total_staked` | `balance <= total_staked <= NUMERIC_AMOUNT_MAX`; synced factors |
+| `proof_claim_decreases_rewards` | Claim subtracts exact `min(amount, rewards)` | synced factors; complete vesting; `rewards <= NUMERIC_AMOUNT_MAX` |
+| `proof_two_staker_solvency_no_over_distribution` | After full-hour vest of `amount`, `claimed_a + claimed_b <= amount` | fresh schedule of `amount`; `bal_a + bal_b == total_staked <= SOLVENCY_AMOUNT_MAX` (64); claim at `ONE_HOUR` |
+
+## Edge cases (documented, not weakened away)
+
+- **Broken vesting schedule:** if `schedule_vested_at(now) < vested_amount`, `vest` returns `Err(Overflow)` and leaves state unchanged. Harnesses that unwrap `vest` assume schedule consistency (or `vested == 0`) so that path is out of scope for the Ok-path properties.
+- **`now == start_time` with `vested_amount > 0`:** production early-returns only for `now < start_time`. Equality falls into the linear product (0) and then `checked_sub`, which errors when `vested_amount > 0`. Covered by the existing unit test `test_vest_checked_sub_rejects_broken_schedule` / `test_vest_clock_exactly_at_start` (unvested).
+
+## Notes
+
+- Production math, layouts, and `0.3.0` signatures are unchanged.
+- If a harness fails, treat it as a real counterexample candidate: do not weaken assumes to hide it—document the failing inputs in the PR.
