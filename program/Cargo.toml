@@ -25,3 +25,13 @@ solana-security-txt.workspace = true
 spl-token.workspace = true
 spl-associated-token-account.workspace = true
 steel.workspace = true
+
+[dev-dependencies]
+bytemuck.workspace = true
+ore-mint-api.workspace = true
+ore-stake-api.workspace = true
+solana-program.workspace = true
+spl-associated-token-account.workspace = true
+spl-token.workspace = true
+steel.workspace = true
+steel-fuzz = "4.0.9"

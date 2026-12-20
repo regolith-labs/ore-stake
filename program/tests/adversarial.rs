@@ -1,0 +1,415 @@
+//! Adversarial account-validation coverage via steel-fuzz `AdversarialSuite`.
+//!
+//! Mutations that match Steel `has_seeds` / `has_owner` / `is_type` /
+//! `is_signer` expectations use `assert_all_rejected`. Accounts validated with
+//! `has_address` (treasury / vesting) expect `InvalidAccountData` for address
+//! spoofing instead of `InvalidSeeds` — those cases are asserted separately.
+//!
+//! # Findings exercised by these tests
+//! 1. crates.io `steel 4.0.9` `is_writable` returns `MissingRequiredSignature`
+//!    instead of `Immutable` (steel-fuzz / steel git HEAD expectation).
+//! 2. `Deposit`/`Withdraw`/`Claim`/`Distribute`/`Compound` do not call
+//!    `is_writable()` on treasury/vesting before `as_account_mut`; LiteSVM
+//!    still rejects with `ReadonlyDataModified` when those metas are stripped.
+//! 3. `Withdraw`/`Claim`/`Close` do not call `is_writable()` on the stake PDA
+//!    (only `has_seeds` + `as_account_mut`); missing-writable yields runtime
+//!    `ReadonlyDataModified` / `ReadonlyLamportChange` rather than Steel errors.
+
+mod common;
+
+use common::{stake_seeds, treasury_seeds, vesting_seeds, Harness};
+use ore_stake_api::consts::ONE_DAY;
+use steel_fuzz::solana_sdk::clock::Clock;
+use steel_fuzz::solana_sdk::instruction::Instruction;
+use steel_fuzz::solana_sdk::instruction::InstructionError;
+use steel_fuzz::solana_sdk::signature::Keypair;
+use steel_fuzz::solana_sdk::signer::Signer;
+use steel_fuzz::{
+    assert_all_rejected, instruction_error, AdversarialKind, AdversarialMutation, AdversarialSuite,
+    FuzzEnv, PdaTarget,
+};
+
+fn deposit_ix(signer: &Keypair, payer: &Keypair, amount: u64) -> Instruction {
+    ore_stake_api::sdk::deposit(signer.pubkey(), payer.pubkey(), amount, 0, 0)
+}
+
+fn setup_with_stake() -> (Harness, Keypair) {
+    let mut h = Harness::new(1, 1_000_000, 5_000_000);
+    let staker = h.stakers[0].insecure_clone();
+    let payer = h.env.payer().insecure_clone();
+    let ix = deposit_ix(&staker, &payer, 100_000);
+    let outcome = h.env.execute_instruction(ix, &[&staker]);
+    assert!(
+        outcome.is_ok(),
+        "seed deposit failed: {:?}",
+        outcome.as_ref().err()
+    );
+    (h, staker)
+}
+
+fn assert_rejected_exact(
+    env: &mut FuzzEnv,
+    mutation: &AdversarialMutation,
+    signers: &[&Keypair],
+    expected: InstructionError,
+) {
+    let originals: Vec<_> = mutation
+        .account_overrides
+        .iter()
+        .map(|(pubkey, _)| (*pubkey, env.get_account(pubkey)))
+        .collect();
+    for (pubkey, account) in &mutation.account_overrides {
+        env.set_account(*pubkey, account.clone());
+    }
+    let mut extra: Vec<&Keypair> = mutation.extra_signers.iter().collect();
+    let mut all = signers.to_vec();
+    all.append(&mut extra);
+    let outcome = env.execute_instruction(mutation.instruction.clone(), &all);
+    for (pubkey, original) in originals {
+        match original {
+            Some(account) => env.set_account(pubkey, account),
+            None => env.set_account(pubkey, FuzzEnv::closed_account()),
+        }
+    }
+    assert!(
+        outcome.is_err(),
+        "{} should reject, got ok",
+        mutation.label()
+    );
+    let actual = instruction_error(&outcome);
+    assert_eq!(
+        actual.as_ref(),
+        Some(&expected),
+        "{} returned {:?}, expected {:?}",
+        mutation.label(),
+        actual,
+        expected
+    );
+}
+
+fn assert_has_seeds_pda_suite(
+    env: &mut FuzzEnv,
+    ix: &Instruction,
+    authority: &Keypair,
+    index: usize,
+    missing_writable_error: Option<InstructionError>,
+) {
+    let target = PdaTarget {
+        account_index: index,
+        program_id: ore_stake_api::ID,
+        seeds_prefix: stake_seeds(&authority.pubkey()),
+    };
+    let cases = AdversarialSuite::for_pda(env, ix, &target);
+    assert!(!cases.is_empty(), "expected stake PDA adversarial cases");
+
+    let (writable_cases, other_cases): (Vec<_>, Vec<_>) = cases
+        .into_iter()
+        .partition(|c| c.kind == AdversarialKind::MissingWritable);
+
+    assert_all_rejected(env, &other_cases, &[authority])
+        .expect("stake PDA adversarial cases must fail with Steel-expected errors");
+
+    if let Some(expected) = missing_writable_error {
+        for case in &writable_cases {
+            assert_rejected_exact(env, case, &[authority], expected.clone());
+        }
+    } else {
+        assert!(
+            writable_cases.is_empty(),
+            "unexpected missing-writable cases"
+        );
+    }
+}
+
+fn assert_has_address_pda_attacks(
+    env: &mut FuzzEnv,
+    ix: &Instruction,
+    account_index: usize,
+    seeds_prefix: Vec<Vec<u8>>,
+    signers: &[&Keypair],
+) {
+    let target = PdaTarget {
+        account_index,
+        program_id: ore_stake_api::ID,
+        seeds_prefix,
+    };
+    if let Some(on_curve) = AdversarialSuite::on_curve_for_pda(env, ix, account_index) {
+        assert_rejected_exact(
+            env,
+            &on_curve,
+            signers,
+            InstructionError::InvalidAccountData,
+        );
+    }
+    if let Some(bump) = AdversarialSuite::non_canonical_bump(env, ix, &target) {
+        assert_rejected_exact(env, &bump, signers, InstructionError::InvalidAccountData);
+    }
+    if let Some(owner) = AdversarialSuite::wrong_owner(env, ix, account_index) {
+        assert_all_rejected(env, &[owner], signers).unwrap();
+    }
+    if let Some(uninit) = AdversarialSuite::uninitialized(env, ix, account_index) {
+        assert_all_rejected(env, &[uninit], signers).unwrap();
+    }
+    if ix.accounts[account_index].is_writable {
+        // No Steel is_writable() on treasury/vesting in these handlers — runtime
+        // rejects the subsequent write.
+        let missing = AdversarialSuite::missing_writable(ix, account_index);
+        assert_rejected_exact(
+            env,
+            &missing,
+            signers,
+            InstructionError::ReadonlyDataModified,
+        );
+    }
+}
+
+#[test]
+fn loads_real_program_and_accepts_valid_deposit() {
+    let (h, staker) = setup_with_stake();
+    let stake = h.stake_of(&staker.pubkey()).expect("stake");
+    assert_eq!(stake.balance, 100_000);
+    assert_eq!(h.treasury().total_staked, 100_000);
+}
+
+#[test]
+fn deposit_adversarial_account_validation() {
+    let (mut h, staker) = setup_with_stake();
+    let payer = h.env.payer().insecure_clone();
+    let ix = deposit_ix(&staker, &payer, 1_000);
+
+    // Deposit calls stake.is_writable() — steel 4.0.9 returns MissingRequiredSignature.
+    assert_has_seeds_pda_suite(
+        &mut h.env,
+        &ix,
+        &staker,
+        4,
+        Some(InstructionError::MissingRequiredSignature),
+    );
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&staker],
+    )
+    .unwrap();
+    assert_has_address_pda_attacks(&mut h.env, &ix, 6, treasury_seeds(), &[&staker]);
+    assert_has_address_pda_attacks(&mut h.env, &ix, 7, vesting_seeds(), &[&staker]);
+
+    let dup = AdversarialSuite::duplicate_mutable(&ix, 6, 7);
+    assert_all_rejected(&mut h.env, &[dup], &[&staker])
+        .expect("treasury/vesting aliasing must reject");
+}
+
+#[test]
+fn withdraw_adversarial_account_validation() {
+    let (mut h, staker) = setup_with_stake();
+    let ix = ore_stake_api::sdk::withdraw(staker.pubkey(), 1_000);
+
+    assert_has_seeds_pda_suite(
+        &mut h.env,
+        &ix,
+        &staker,
+        3,
+        Some(InstructionError::ReadonlyDataModified),
+    );
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&staker],
+    )
+    .unwrap();
+    assert_has_address_pda_attacks(&mut h.env, &ix, 5, treasury_seeds(), &[&staker]);
+    assert_has_address_pda_attacks(&mut h.env, &ix, 6, vesting_seeds(), &[&staker]);
+}
+
+#[test]
+fn claim_adversarial_account_validation() {
+    let (mut h, staker) = setup_with_stake();
+    let distributor = h.distributor.insecure_clone();
+    let dist = ore_stake_api::sdk::distribute(distributor.pubkey(), 50_000);
+    assert!(h.env.execute_instruction(dist, &[&distributor]).is_ok());
+
+    let mut clock: Clock = h.env.clock();
+    clock.unix_timestamp = clock.unix_timestamp.saturating_add(ONE_DAY);
+    h.env.set_clock(clock);
+
+    let ix = ore_stake_api::sdk::claim(staker.pubkey(), u64::MAX);
+    assert_has_seeds_pda_suite(
+        &mut h.env,
+        &ix,
+        &staker,
+        3,
+        Some(InstructionError::ReadonlyDataModified),
+    );
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&staker],
+    )
+    .unwrap();
+    assert_has_address_pda_attacks(&mut h.env, &ix, 4, treasury_seeds(), &[&staker]);
+    assert_has_address_pda_attacks(&mut h.env, &ix, 6, vesting_seeds(), &[&staker]);
+}
+
+#[test]
+fn compound_adversarial_account_validation() {
+    let mut h = Harness::new(1, 1_000_000, 5_000_000);
+    let staker = h.stakers[0].insecure_clone();
+    let payer = h.env.payer().insecure_clone();
+    let compounder = common::fund_keypair(&mut h.env);
+
+    let deposit =
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 10_000, 50_000);
+    assert!(h.env.execute_instruction(deposit, &[&staker]).is_ok());
+
+    let distributor = h.distributor.insecure_clone();
+    let dist = ore_stake_api::sdk::distribute(distributor.pubkey(), 50_000);
+    assert!(h.env.execute_instruction(dist, &[&distributor]).is_ok());
+
+    let mut clock: Clock = h.env.clock();
+    clock.unix_timestamp = clock.unix_timestamp.saturating_add(ONE_DAY + 1);
+    h.env.set_clock(clock);
+
+    let ix = ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey());
+    if let Some(owner) = AdversarialSuite::wrong_owner(&h.env, &ix, 2) {
+        assert_all_rejected(&mut h.env, &[owner], &[&compounder]).unwrap();
+    }
+    if let Some(uninit) = AdversarialSuite::uninitialized(&h.env, &ix, 2) {
+        assert_all_rejected(&mut h.env, &[uninit], &[&compounder]).unwrap();
+    }
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&compounder],
+    )
+    .unwrap();
+    assert_has_address_pda_attacks(&mut h.env, &ix, 4, treasury_seeds(), &[&compounder]);
+    assert_has_address_pda_attacks(&mut h.env, &ix, 6, vesting_seeds(), &[&compounder]);
+}
+
+#[test]
+fn close_adversarial_account_validation() {
+    let (mut h, staker) = setup_with_stake();
+    let withdraw = ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX);
+    assert!(h.env.execute_instruction(withdraw, &[&staker]).is_ok());
+
+    let ix = ore_stake_api::sdk::close(staker.pubkey());
+    assert_has_seeds_pda_suite(
+        &mut h.env,
+        &ix,
+        &staker,
+        3,
+        Some(InstructionError::ReadonlyLamportChange),
+    );
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&staker],
+    )
+    .unwrap();
+}
+
+#[test]
+fn distribute_adversarial_account_validation() {
+    let (mut h, _staker) = setup_with_stake();
+    let distributor = h.distributor.insecure_clone();
+    let ix = ore_stake_api::sdk::distribute(distributor.pubkey(), 1_000);
+
+    assert_all_rejected(
+        &mut h.env,
+        &[AdversarialSuite::missing_signer(&ix, 0)],
+        &[&distributor],
+    )
+    .unwrap();
+    assert_has_address_pda_attacks(&mut h.env, &ix, 3, treasury_seeds(), &[&distributor]);
+    assert_has_address_pda_attacks(&mut h.env, &ix, 5, vesting_seeds(), &[&distributor]);
+
+    let dup = AdversarialSuite::duplicate_mutable(&ix, 3, 5);
+    assert_all_rejected(&mut h.env, &[dup], &[&distributor])
+        .expect("treasury/vesting aliasing must reject");
+}
+
+fn assert_init_pda_attacks(
+    env: &mut FuzzEnv,
+    ix: &Instruction,
+    account_index: usize,
+    seeds_prefix: Vec<Vec<u8>>,
+) {
+    let target = PdaTarget {
+        account_index,
+        program_id: ore_stake_api::ID,
+        seeds_prefix,
+    };
+    if let Some(on_curve) = AdversarialSuite::on_curve_for_pda(env, ix, account_index) {
+        assert_rejected_exact(env, &on_curve, &[], InstructionError::InvalidAccountData);
+    }
+    if let Some(bump) = AdversarialSuite::non_canonical_bump(env, ix, &target) {
+        assert_rejected_exact(env, &bump, &[], InstructionError::InvalidAccountData);
+    }
+    if let Some(owner) = AdversarialSuite::wrong_owner(env, ix, account_index) {
+        // Init only checks owner when the account is already initialized and
+        // takes the as_account_mut branch; wrong owner still fails that path.
+        assert_all_rejected(env, &[owner], &[]).unwrap();
+    }
+    if let Some(uninit) = AdversarialSuite::uninitialized(env, ix, account_index) {
+        assert_all_rejected(env, &[uninit], &[]).unwrap();
+    }
+    // Init calls is_writable() on treasury and vesting (steel 4.0.9 code).
+    let missing = AdversarialSuite::missing_writable(ix, account_index);
+    assert_rejected_exact(
+        env,
+        &missing,
+        &[],
+        InstructionError::MissingRequiredSignature,
+    );
+}
+
+#[test]
+fn init_adversarial_account_validation() {
+    let mut env = FuzzEnv::new();
+    common::deploy_ore_stake(&mut env);
+    let mint_authority = env.payer().insecure_clone();
+    common::install_ore_mint(&mut env, &mint_authority.pubkey());
+
+    let init = ore_stake_api::sdk::init(mint_authority.pubkey());
+    assert!(env.execute_instruction(init.clone(), &[]).is_ok());
+
+    // Missing-signer against the fee payer is ineffective: Solana still marks
+    // fee-payer accounts as signers. Use a distinct authority key.
+    let other = Keypair::new();
+    assert!(env
+        .airdrop(
+            &other.pubkey(),
+            steel_fuzz::solana_sdk::native_token::LAMPORTS_PER_SOL
+        )
+        .is_ok());
+    let init_other = ore_stake_api::sdk::init(other.pubkey());
+    assert_all_rejected(
+        &mut env,
+        &[AdversarialSuite::missing_signer(&init_other, 0)],
+        &[&other],
+    )
+    .unwrap();
+
+    assert_init_pda_attacks(&mut env, &init, 2, treasury_seeds());
+    assert_init_pda_attacks(&mut env, &init, 4, vesting_seeds());
+}
+
+#[test]
+fn steel_is_writable_error_code_mismatch_is_documented() {
+    // FINDING: crates.io steel 4.0.9 returns MissingRequiredSignature from
+    // is_writable; steel-fuzz expects Immutable.
+    let (mut h, staker) = setup_with_stake();
+    let payer = h.env.payer().insecure_clone();
+    let ix = deposit_ix(&staker, &payer, 1_000);
+    let mutation = AdversarialSuite::missing_writable(&ix, 4);
+    assert_eq!(
+        mutation.kind.expected_error(),
+        Some(InstructionError::Immutable)
+    );
+    assert_rejected_exact(
+        &mut h.env,
+        &mutation,
+        &[&staker],
+        InstructionError::MissingRequiredSignature,
+    );
+}
