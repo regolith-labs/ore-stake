@@ -40,6 +40,37 @@ impl Vesting {
         self.vested_amount = vested_amount;
         Ok(amount)
     }
+
+    pub fn distribute(
+        &mut self,
+        amount: u64,
+        clock: &Clock,
+        treasury: &mut Treasury,
+    ) -> Result<(), ProgramError> {
+        if treasury.total_staked == 0 {
+            return Err(OreStakeError::NoDeposits.into());
+        }
+
+        // Vest any unvested ORE into the treasury.
+        self.vest(clock, treasury)?;
+
+        // Update vesting schedule.
+        if self.vested_amount >= self.initial_amount {
+            // Previous schedule complete — start fresh.
+            self.initial_amount = amount;
+            self.vested_amount = 0;
+            self.start_time = clock.unix_timestamp;
+        } else {
+            // Adjust start_time to preserve vested_amount invariant under new total.
+            let new_initial = self.initial_amount + amount;
+            let new_elapsed = (self.vested_amount as u128)
+                .saturating_mul(ONE_HOUR as u128)
+                .div_ceil(new_initial as u128) as i64;
+            self.start_time = clock.unix_timestamp - new_elapsed;
+            self.initial_amount = new_initial;
+        }
+        Ok(())
+    }
 }
 
 account!(OreAccount, Vesting);
@@ -265,6 +296,86 @@ mod tests {
         let err = v.vest(&clock(ONE_HOUR), &mut t).unwrap_err();
         assert_eq!(err, OreStakeError::Overflow.into());
         assert_eq!(v.vested_amount, 150);
+        assert_eq!(t.rewards_factor, Numeric::ZERO);
+    }
+
+    // -------------------------------------------------------
+    // distribute
+    // -------------------------------------------------------
+
+    #[test]
+    fn test_distribute_starts_fresh_when_complete() {
+        let mut v = Vesting {
+            initial_amount: 1000,
+            vested_amount: 1000,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+
+        v.distribute(500, &clock(10_000), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 500);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, 10_000);
+
+        // Expired schedule that still had unvested tokens: vest pays the remainder,
+        // then the fresh branch starts a new schedule.
+        let mut v = Vesting {
+            initial_amount: 3600,
+            vested_amount: 900,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR;
+
+        v.distribute(500, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 500);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, now);
+        assert_eq!(t.rewards_factor, Numeric::from_fraction(2700, 100));
+    }
+
+    #[test]
+    fn test_distribute_extends_active_schedule() {
+        let mut v = Vesting {
+            initial_amount: 3600,
+            vested_amount: 1800,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR / 2;
+
+        v.distribute(3600, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 7200);
+        assert_eq!(v.vested_amount, 1800);
+        // start_time rewound so the linear product still equals vested_amount.
+        assert_eq!(v.start_time, 900);
+
+        // Mid-schedule: vest pays out first, then the schedule is extended.
+        let mut v = Vesting {
+            initial_amount: 3600,
+            vested_amount: 0,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR / 2;
+
+        v.distribute(3600, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 7200);
+        assert_eq!(v.vested_amount, 1800);
+        assert_eq!(t.rewards_factor, Numeric::from_fraction(1800, 100));
+        assert_eq!(v.start_time, 900);
+    }
+
+    #[test]
+    fn test_distribute_no_deposits_errors() {
+        let mut v = vesting(0, 0);
+        let mut t = treasury(0);
+
+        let err = v.distribute(100, &clock(1_000), &mut t).unwrap_err();
+        assert_eq!(err, OreStakeError::NoDeposits.into());
+        assert_eq!(v.initial_amount, 0);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, 0);
         assert_eq!(t.rewards_factor, Numeric::ZERO);
     }
 }
