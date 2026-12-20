@@ -316,6 +316,22 @@ mod tests {
         assert_eq!(v.initial_amount, 500);
         assert_eq!(v.vested_amount, 0);
         assert_eq!(v.start_time, 10_000);
+
+        // Expired schedule that still had unvested tokens: vest pays the remainder,
+        // then the fresh branch starts a new schedule.
+        let mut v = Vesting {
+            initial_amount: 3600,
+            vested_amount: 900,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR;
+
+        v.distribute(500, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 500);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, now);
+        assert_eq!(t.rewards_factor, Numeric::from_fraction(2700, 100));
     }
 
     #[test]
@@ -332,8 +348,22 @@ mod tests {
         assert_eq!(v.initial_amount, 7200);
         assert_eq!(v.vested_amount, 1800);
         // start_time rewound so the linear product still equals vested_amount.
-        let expected_elapsed = (1800u128).saturating_mul(ONE_HOUR as u128).div_ceil(7200) as i64;
-        assert_eq!(v.start_time, now - expected_elapsed);
+        assert_eq!(v.start_time, 900);
+
+        // Mid-schedule: vest pays out first, then the schedule is extended.
+        let mut v = Vesting {
+            initial_amount: 3600,
+            vested_amount: 0,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR / 2;
+
+        v.distribute(3600, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, 7200);
+        assert_eq!(v.vested_amount, 1800);
+        assert_eq!(t.rewards_factor, Numeric::from_fraction(1800, 100));
+        assert_eq!(v.start_time, 900);
     }
 
     #[test]
@@ -343,5 +373,9 @@ mod tests {
 
         let err = v.distribute(100, &clock(1_000), &mut t).unwrap_err();
         assert_eq!(err, OreStakeError::NoDeposits.into());
+        assert_eq!(v.initial_amount, 0);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, 0);
+        assert_eq!(t.rewards_factor, Numeric::ZERO);
     }
 }

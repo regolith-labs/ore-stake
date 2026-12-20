@@ -36,7 +36,6 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
     token_program.is_program(&spl_token::ID)?;
     ore_stake_program.is_program(&ore_stake_api::ID)?;
 
-    // Vest unvested ORE and update the vesting schedule.
     vesting.distribute(amount, &clock, treasury)?;
 
     // Transfer tokens to treasury for distribution to stakers
