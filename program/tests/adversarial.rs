@@ -17,17 +17,18 @@
 
 mod common;
 
-use common::{stake_seeds, treasury_seeds, vesting_seeds, Harness};
+use common::{
+    assert_ix_error, replace_account, stake_seeds, treasury_seeds, vesting_seeds, Harness,
+};
 use ore_mint_api::consts::MINT_ADDRESS;
 use ore_stake_api::consts::ONE_DAY;
 use steel_fuzz::solana_sdk::clock::Clock;
-use steel_fuzz::solana_sdk::instruction::{AccountMeta, Instruction, InstructionError};
-use steel_fuzz::solana_sdk::pubkey::Pubkey;
+use steel_fuzz::solana_sdk::instruction::{Instruction, InstructionError};
 use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
 use steel_fuzz::{
     assert_all_rejected, instruction_error, AdversarialKind, AdversarialMutation, AdversarialSuite,
-    FuzzEnv, PdaTarget, TxOutcome,
+    FuzzEnv, PdaTarget,
 };
 
 fn deposit_ix(signer: &Keypair, payer: &Keypair, amount: u64) -> Instruction {
@@ -101,27 +102,6 @@ fn assert_rejected_exact(
         actual,
         expected
     );
-}
-
-fn assert_ix_error(outcome: &TxOutcome, expected: InstructionError, label: &str) {
-    assert!(outcome.is_err(), "{label} should reject, got ok");
-    let actual = instruction_error(outcome);
-    assert_eq!(
-        actual.as_ref(),
-        Some(&expected),
-        "{label} returned {actual:?}, expected {expected:?}"
-    );
-}
-
-fn replace_account(ix: &Instruction, index: usize, pubkey: Pubkey) -> Instruction {
-    let mut ix = ix.clone();
-    let meta = &mut ix.accounts[index];
-    *meta = if meta.is_writable {
-        AccountMeta::new(pubkey, meta.is_signer)
-    } else {
-        AccountMeta::new_readonly(pubkey, meta.is_signer)
-    };
-    ix
 }
 
 fn assert_has_seeds_pda_suite(

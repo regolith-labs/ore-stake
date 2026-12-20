@@ -20,6 +20,7 @@ use steel_fuzz::{FuzzEnv, GeneratedStep, SequenceFuzzer};
 enum Action {
     Deposit,
     Withdraw,
+    WithdrawAll,
     Distribute,
     Claim,
     Compound,
@@ -49,14 +50,28 @@ fn pick_action(rng: &mut impl Rng, step: usize) -> Action {
             _ => Action::AdvanceClock,
         };
     }
-    match rng.gen_range(0..7) {
+    match rng.gen_range(0..10) {
         0 => Action::Deposit,
         1 => Action::Withdraw,
-        2 => Action::Distribute,
-        3 => Action::Claim,
-        4 => Action::Compound,
-        5 => Action::Close,
+        2 => Action::WithdrawAll,
+        3 => Action::Distribute,
+        4 | 5 => Action::Claim,
+        6 => Action::Compound,
+        7 => Action::Close,
         _ => Action::AdvanceClock,
+    }
+}
+
+fn pick_amount(rng: &mut impl Rng, max_inclusive: u64) -> u64 {
+    if max_inclusive == 0 {
+        return 0;
+    }
+    match rng.gen_range(0..8) {
+        0 => 0,
+        1 => 1,
+        2 => max_inclusive,
+        3 => u64::MAX,
+        _ => rng.gen_range(1..=max_inclusive),
     }
 }
 
@@ -82,7 +97,7 @@ fn generate_step(
     rng: &mut impl Rng,
     step: usize,
 ) -> Option<GeneratedStep> {
-    for _ in 0..12 {
+    for _ in 0..16 {
         let action = pick_action(rng, step);
         let staker_idx = rng.gen_range(0..state.stakers.len());
         let staker = state.stakers[staker_idx].insecure_clone();
@@ -91,11 +106,17 @@ fn generate_step(
 
         match action {
             Action::Deposit => {
-                let amount = rng.gen_range(1..50_000u64);
+                let amount = match rng.gen_range(0..6) {
+                    0 => 1,
+                    1 => u64::MAX,
+                    _ => rng.gen_range(1..50_000u64),
+                };
                 let ata = common::ensure_ata(env, &staker.pubkey());
                 let bal = common::token_amount(env, &ata);
-                if bal < amount {
-                    common::mint_ore_to(env, &state.payer, &ata, amount - bal + 10_000);
+                // Cap funded amount so u64::MAX still deposits whatever the ATA holds.
+                let fund_target = amount.min(100_000);
+                if bal < fund_target {
+                    common::mint_ore_to(env, &state.payer, &ata, fund_target - bal + 10_000);
                 }
                 let compound_fee = if rng.gen_bool(0.3) {
                     rng.gen_range(1_000..20_000u64)
@@ -119,7 +140,7 @@ fn generate_step(
                     signers: vec![staker],
                 });
             }
-            Action::Withdraw => {
+            Action::Withdraw | Action::WithdrawAll => {
                 if stake.is_none() {
                     continue;
                 }
@@ -127,7 +148,14 @@ fn generate_step(
                 if stake.balance == 0 {
                     continue;
                 }
-                let amount = rng.gen_range(1..=stake.balance);
+                let amount = if matches!(action, Action::WithdrawAll) || rng.gen_bool(0.25) {
+                    u64::MAX
+                } else {
+                    pick_amount(rng, stake.balance)
+                };
+                if amount == 0 {
+                    continue;
+                }
                 return Some(GeneratedStep {
                     label: format!("withdraw-s{staker_idx}-amt{amount}"),
                     instructions: vec![ore_stake_api::sdk::withdraw(staker.pubkey(), amount)],
@@ -140,7 +168,10 @@ fn generate_step(
                 if treasury.total_staked == 0 {
                     continue;
                 }
-                let amount = rng.gen_range(1..20_000u64);
+                let amount = match rng.gen_range(0..5) {
+                    0 => 1,
+                    _ => rng.gen_range(1..20_000u64),
+                };
                 let ata = common::ensure_ata(env, &state.distributor.pubkey());
                 let bal = common::token_amount(env, &ata);
                 if bal < amount {
@@ -160,12 +191,14 @@ fn generate_step(
                 if stake.is_none() {
                     continue;
                 }
+                let stake = stake.unwrap();
                 let mut clock: Clock = env.clock();
                 clock.unix_timestamp = clock.unix_timestamp.saturating_add(ONE_HOUR / 4);
                 env.set_clock(clock);
+                let amount = pick_amount(rng, stake.rewards.max(1));
                 return Some(GeneratedStep {
-                    label: format!("claim-s{staker_idx}"),
-                    instructions: vec![ore_stake_api::sdk::claim(staker.pubkey(), u64::MAX)],
+                    label: format!("claim-s{staker_idx}-amt{amount}"),
+                    instructions: vec![ore_stake_api::sdk::claim(staker.pubkey(), amount)],
                     signers: vec![staker],
                 });
             }
@@ -229,6 +262,16 @@ fn sequence_fuzz_invariants_seed_7() {
 #[test]
 fn sequence_fuzz_invariants_seed_99() {
     run_sequence(99, 48);
+}
+
+#[test]
+fn sequence_fuzz_invariants_seed_123_longer() {
+    run_sequence(123, 64);
+}
+
+#[test]
+fn sequence_fuzz_invariants_seed_777_pool_churn() {
+    run_sequence(777, 56);
 }
 
 fn run_sequence(seed: u64, max_steps: usize) {
