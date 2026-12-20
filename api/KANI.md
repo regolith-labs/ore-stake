@@ -26,9 +26,10 @@ Harnesses live in `api/src/kani_proofs.rs`.
 
 | Symbol | Value | Meaning |
 |---|---|---|
-| `MAX_SUPPLY` | `3_000_000 * 10^11` | ORE mint cap (`ore-mint-api`) |
-| `VEST_AMOUNT_MAX` | `10^15` (~10k ORE) | Pure `u64`/`u128` vesting schedule math (subset of `MAX_SUPPLY`) |
-| `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for paths through `Numeric` / I80F48 (vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta) |
+| `MAX_SUPPLY` | `3_000_000 * 10^11` | ORE mint cap (`ore-mint-api`); referenced only as an upper ceiling for `VEST_AMOUNT_MAX` |
+| `VEST_AMOUNT_MAX` | `10^15` (~10k ORE) | Pure `u64`/`u128` vesting schedule math (subset of `MAX_SUPPLY`; the bound actually assumed) |
+| `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for paths through `Numeric` / I80F48 (vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta). Also used for extend amounts (so `new_initial < ONE_HOUR` here; front-load slack is 0 and the general inequality specializes to equality) |
+| `SOLVENCY_AMOUNT_MAX` | `64` | Two-staker solvency domain (SAT/CBMC solver limit; property scales because fixed-point div/mul truncate and `to_u64` floors) |
 | `ONE_HOUR` | `3600` | Vesting period (seconds) |
 
 ## Harnesses
@@ -37,14 +38,14 @@ Harnesses live in `api/src/kani_proofs.rs`.
 
 | Harness | Property | `kani::assume` domain |
 |---|---|---|
-| `proof_vest_conservation` | After successful `vest`: `vested <= initial`; delta `<= initial - old_vested`; `vested == old + delta` | well-formed (`vested <= initial <= MAX_SUPPLY`); schedule-consistent at `now` (`schedule_vested_at(now) >= vested`); `start <= now <= start + 2*ONE_HOUR`; `total_staked == 0` |
-| `proof_vest_rewards_factor_mono` | `rewards_factor` non-decreasing when `total_staked > 0` | `vested == 0`; `initial, total_staked` in `1..=NUMERIC_AMOUNT_MAX`; full hour elapsed |
-| `proof_vest_before_start_zero` | `now < start_time` ⇒ delta `0`, vesting unchanged | well-formed; `0 <= now < start_time <= i64::MAX/2` |
-| `proof_vest_at_start_unvested_zero` | `now == start_time` and `vested == 0` ⇒ delta `0` | `initial <= MAX_SUPPLY`; `0 <= start <= i64::MAX/2` |
-| `proof_vest_idempotent_same_timestamp` | Second `vest` at the same `now` returns `0` | well-formed + consistent; starts `vested == 0`; `total_staked == 0` |
-| `proof_distribute_no_deposits_unchanged` | `total_staked == 0` ⇒ `Err(NoDeposits)` and state unchanged | unrestricted vesting + amount |
-| `proof_distribute_fresh_schedule` | Completed schedule ⇒ `start_time = now`, `initial = amount`, `vested = 0` | complete schedule; `now >= ONE_HOUR`; `amount, total_staked <= MAX_SUPPLY`; `total_staked > 0` |
-| `proof_distribute_extend_invariants` | Active extend ⇒ `initial += amount`, `vested` unchanged and `<= initial`, `schedule_vested_at(now) == vested` | fixed mid-point `elapsed = ONE_HOUR/2`; consistent vested; amounts within `NUMERIC_AMOUNT_MAX` |
+| `proof_vest_conservation` | After successful `vest`: `vested <= initial`; delta `<= initial - old_vested`; `vested == old + delta` | well-formed (`vested <= initial <= VEST_AMOUNT_MAX`); schedule-consistent at `now`; `start <= now <= start + 2*ONE_HOUR`; `total_staked == 0` |
+| `proof_vest_rewards_factor_mono` | `rewards_factor` non-decreasing when `total_staked > 0` | `vested == 0`; `initial, prior, total_staked` in `0..=NUMERIC_AMOUNT_MAX` with `total_staked >= 1`; prior factor `from_fraction(prior, total_staked)`; `0 <= now <= ONE_HOUR` |
+| `proof_vest_before_start_zero` | `now < start_time` ⇒ delta `0`, vesting unchanged | well-formed (`<= VEST_AMOUNT_MAX`); `0 <= now < start_time <= i64::MAX/2` |
+| `proof_vest_at_start_unvested_zero` | `now == start_time` and `vested == 0` ⇒ delta `0` | `initial <= VEST_AMOUNT_MAX`; `0 <= start <= i64::MAX/2` |
+| `proof_vest_idempotent_same_timestamp` | Second `vest` at the same `now` returns `0` | well-formed + consistent (`<= VEST_AMOUNT_MAX`); starts `vested == 0`; `total_staked == 0` |
+| `proof_distribute_no_deposits_unchanged` | `total_staked == 0` ⇒ `Err(NoDeposits)` and vesting/treasury (incl. `rewards_factor`) unchanged | unrestricted vesting + amount; factor via `from_u64` in `0..=NUMERIC_AMOUNT_MAX` |
+| `proof_distribute_fresh_schedule` | After inner vest completes the hour ⇒ `start_time = now`, `initial = amount`, `vested = 0` | `vested <= initial <= VEST_AMOUNT_MAX`; `now >= ONE_HOUR`; `amount, total_staked <= VEST_AMOUNT_MAX`; `total_staked > 0` |
+| `proof_distribute_extend_invariants` | Active extend ⇒ `initial += amount`, vested unchanged, and at `now`: `s >= vested` and `s - vested <= (initial - 1) / ONE_HOUR` | fixed mid-point `elapsed = ONE_HOUR/2`; amounts/`total_staked` within `NUMERIC_AMOUNT_MAX` |
 
 ### Stake
 
@@ -59,9 +60,11 @@ Harnesses live in `api/src/kani_proofs.rs`.
 ## Edge cases (documented, not weakened away)
 
 - **Broken vesting schedule:** if `schedule_vested_at(now) < vested_amount`, `vest` returns `Err(Overflow)` and leaves state unchanged. Harnesses that unwrap `vest` assume schedule consistency (or `vested == 0`) so that path is out of scope for the Ok-path properties.
-- **`now == start_time` with `vested_amount > 0`:** production early-returns only for `now < start_time`. Equality falls into the linear product (0) and then `checked_sub`, which errors when `vested_amount > 0`. Covered by the existing unit test `test_vest_checked_sub_rejects_broken_schedule` / `test_vest_clock_exactly_at_start` (unvested).
+- **`now == start_time` with `vested_amount > 0`:** production early-returns only for `now < start_time`. Equality falls into the linear product (0) and then `checked_sub`, which would error — but that state is unreachable under normal schedule construction: a fresh schedule sets `vested = 0`, and extending an active schedule sets `new_elapsed >= 1` whenever `vested > 0`.
+- **Extend `div_ceil` front-load:** when `new_initial >= ONE_HOUR`, rewinding `start_time` via `div_ceil` can advance the linear product by at most `(new_initial - 1) / ONE_HOUR` (at most one second of the new schedule). Follow-up vest may therefore pay a tiny catch-up, but never more than that bound and never more than was distributed.
 
 ## Notes
 
 - Production math, layouts, and `0.3.0` signatures are unchanged.
+- The two-staker solvency `<= 64` bound is a SAT/CBMC solver limit; the property scales because fixed-point div/mul truncate and `Numeric::to_u64` floors (no rounding up).
 - If a harness fails, treat it as a real counterexample candidate: do not weaken assumes to hide it—document the failing inputs in the PR.
