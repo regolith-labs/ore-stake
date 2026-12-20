@@ -10,6 +10,7 @@ pub fn process_claim(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResult
 
     // Load accounts.
     let clock = Clock::get()?;
+    let now = clock.unix_timestamp;
     let [signer_info, mint_info, recipient_info, stake_info, treasury_info, treasury_tokens_info, vesting_info, system_program, token_program, associated_token_program, ore_stake_program] =
         accounts
     else {
@@ -52,7 +53,7 @@ pub fn process_claim(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResult
     }
 
     // Claim yield from stake account.
-    let amount = stake.claim(amount, &clock, treasury, vesting)?;
+    let amount = stake.claim(amount, now, treasury, vesting)?;
 
     // Transfer ORE to recipient.
     transfer_signed(
@@ -71,7 +72,7 @@ pub fn process_claim(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResult
             disc: OreStakeEvent::Claim as u64,
             authority: *signer_info.key,
             amount,
-            ts: clock.unix_timestamp,
+            ts: now,
         }
         .to_bytes(),
     )?;

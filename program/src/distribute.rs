@@ -13,6 +13,7 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
 
     // Load accounts.
     let clock = Clock::get()?;
+    let now = clock.unix_timestamp;
     let [signer_info, sender_info, ore_mint_info, treasury_info, treasury_tokens_info, vesting_info, token_program, ore_stake_program] =
         accounts
     else {
@@ -26,8 +27,7 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
     ore_mint_info.has_address(&MINT_ADDRESS)?.as_mint()?;
     let treasury = treasury_info
         .has_address(&treasury_pda().0)?
-        .as_account_mut::<Treasury>(&ore_stake_api::ID)?
-        .assert_mut_err(|t| t.total_staked > 0, OreStakeError::NoDeposits.into())?;
+        .as_account_mut::<Treasury>(&ore_stake_api::ID)?;
     let vesting = vesting_info
         .has_address(&vesting_pda().0)?
         .as_account_mut::<Vesting>(&ore_stake_api::ID)?;
@@ -37,23 +37,9 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
     token_program.is_program(&spl_token::ID)?;
     ore_stake_program.is_program(&ore_stake_api::ID)?;
 
-    // Vest any unvested ORE into the treasury.
-    vesting.vest(&clock, treasury)?;
-
     // Update vesting schedule.
-    if vesting.vested_amount >= vesting.initial_amount {
-        // Previous schedule complete — start fresh.
-        vesting.initial_amount = amount;
-        vesting.vested_amount = 0;
-        vesting.start_time = clock.unix_timestamp;
-    } else {
-        // Adjust start_time to preserve vested_amount invariant under new total.
-        let new_initial = vesting.initial_amount + amount;
-        let new_elapsed = (vesting.vested_amount as u128)
-            .saturating_mul(ONE_HOUR as u128)
-            .div_ceil(new_initial as u128) as i64;
-        vesting.start_time = clock.unix_timestamp - new_elapsed;
-        vesting.initial_amount = new_initial;
+    if !vesting.distribute(amount, now, treasury)? {
+        return Ok(());
     }
 
     // Transfer tokens to treasury for distribution to stakers
@@ -72,7 +58,7 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
             disc: OreStakeEvent::Distribute as u64,
             amount,
             total_staked: treasury.total_staked,
-            ts: clock.unix_timestamp,
+            ts: now,
         }
         .to_bytes(),
     )?;
