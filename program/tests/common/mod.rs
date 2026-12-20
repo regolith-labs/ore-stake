@@ -1,10 +1,13 @@
 //! Shared LiteSVM helpers for ore-stake steel-fuzz tests.
-//! Loads the real SBF program (fixture or `target/deploy`) so instruction
-//! handlers run under LiteSVM without a host builtin bridge.
+//! Loads the real SBF program from a fresh `cargo-build-sbf` output (or
+//! `ORE_STAKE_SO`) so instruction handlers run under LiteSVM without a host
+//! builtin bridge.
 
 #![allow(dead_code)]
 
 use std::path::PathBuf;
+use std::process::Command;
+use std::sync::OnceLock;
 
 use bytemuck::Pod;
 use ore_mint_api::consts::{MINT_ADDRESS, TOKEN_DECIMALS};
@@ -21,6 +24,8 @@ use steel_fuzz::solana_sdk::signer::Signer;
 use steel_fuzz::FuzzEnv;
 
 pub const PROGRAM_SO_ENV: &str = "ORE_STAKE_SO";
+
+static BUILT_PROGRAM_SO: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
 pub fn deploy_ore_stake(env: &mut FuzzEnv) {
     let path = resolve_program_so();
@@ -39,22 +44,43 @@ fn resolve_program_so() -> PathBuf {
         return path;
     }
 
-    // Prefer a fresh local SBF build over the committed fixture so rebuilds are
-    // not silently shadowed by `tests/fixtures/ore_stake.so`.
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let candidates = [
-        manifest_dir.join("../target/deploy/ore_stake.so"),
-        manifest_dir.join("tests/fixtures/ore_stake.so"),
-    ];
-    for path in candidates {
-        if path.is_file() {
-            return path;
-        }
+    BUILT_PROGRAM_SO
+        .get_or_init(build_program_so)
+        .clone()
+        .unwrap_or_else(|err| panic!("{err}"))
+}
+
+/// Builds once per test binary; Cargo's lock + atomic deploy write keep parallel binaries safe.
+fn build_program_so() -> Result<PathBuf, String> {
+    let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let out_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deploy");
+    let so_path = out_dir.join("ore_stake.so");
+
+    let status = Command::new("cargo-build-sbf")
+        .arg("--manifest-path")
+        .arg(&manifest_path)
+        .arg("--sbf-out-dir")
+        .arg(&out_dir)
+        .status();
+
+    match status {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(format!(
+            "cargo-build-sbf not found on PATH. Install the Solana CLI \
+             (https://docs.solanalabs.com/cli/install) so `cargo-build-sbf` \
+             is available, or set {PROGRAM_SO_ENV}=/path/to/ore_stake.so to \
+             skip the build."
+        )),
+        Err(err) => Err(format!("failed to spawn cargo-build-sbf: {err}")),
+        Ok(status) if !status.success() => Err(format!(
+            "cargo-build-sbf failed with {status}. \
+             Fix the SBF build or set {PROGRAM_SO_ENV}=/path/to/ore_stake.so."
+        )),
+        Ok(_) if !so_path.is_file() => Err(format!(
+            "cargo-build-sbf succeeded but {} is missing",
+            so_path.display()
+        )),
+        Ok(_) => Ok(so_path),
     }
-    panic!(
-        "ore_stake.so not found. Build with `cargo-build-sbf --manifest-path program/Cargo.toml`, \
-         or set {PROGRAM_SO_ENV} to the .so path. Tried target/deploy then fixtures."
-    );
 }
 
 pub fn install_ore_mint(env: &mut FuzzEnv, mint_authority: &Pubkey) {
