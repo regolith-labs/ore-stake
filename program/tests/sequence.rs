@@ -10,10 +10,10 @@ use ore_stake_api::state::{Stake, Treasury};
 use steel::Numeric;
 use steel_fuzz::rand::Rng;
 use steel_fuzz::solana_sdk::clock::Clock;
+use steel_fuzz::solana_sdk::compute_budget::ComputeBudgetInstruction;
 use steel_fuzz::solana_sdk::pubkey::Pubkey;
 use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
-use steel_fuzz::solana_sdk::system_instruction;
 use steel_fuzz::{FuzzEnv, GeneratedStep, SequenceFuzzer};
 
 #[derive(Clone, Copy)]
@@ -67,13 +67,11 @@ fn advance_clock_step(env: &mut FuzzEnv, rng: &mut impl Rng) -> GeneratedStep {
     clock.slot = clock.slot.saturating_add(rng.gen_range(1..64));
     let ts = clock.unix_timestamp;
     env.set_clock(clock);
+    // SequenceFuzzer always executes at least one ix; clock is a sysvar write
+    // outside the tx, so pair it with a no-op compute-budget instruction.
     GeneratedStep {
         label: format!("warp-ts{ts}"),
-        instructions: vec![system_instruction::transfer(
-            &env.payer_pubkey(),
-            &env.payer_pubkey(),
-            0,
-        )],
+        instructions: vec![ComputeBudgetInstruction::set_compute_unit_limit(200_000)],
         signers: vec![],
     }
 }
@@ -122,7 +120,10 @@ fn generate_step(
                 });
             }
             Action::Withdraw => {
-                let Some(stake) = stake else { continue };
+                if stake.is_none() {
+                    continue;
+                }
+                let stake = stake.unwrap();
                 if stake.balance == 0 {
                     continue;
                 }
@@ -156,7 +157,9 @@ fn generate_step(
                 });
             }
             Action::Claim => {
-                let Some(_stake) = stake else { continue };
+                if stake.is_none() {
+                    continue;
+                }
                 let mut clock: Clock = env.clock();
                 clock.unix_timestamp = clock.unix_timestamp.saturating_add(ONE_HOUR / 4);
                 env.set_clock(clock);
@@ -167,7 +170,10 @@ fn generate_step(
                 });
             }
             Action::Compound => {
-                let Some(stake) = stake else { continue };
+                if stake.is_none() {
+                    continue;
+                }
+                let stake = stake.unwrap();
                 if stake.compound_fee == 0 || stake.compound_fee_reserve < stake.compound_fee {
                     continue;
                 }
@@ -191,7 +197,10 @@ fn generate_step(
                 });
             }
             Action::Close => {
-                let Some(stake) = stake else { continue };
+                if stake.is_none() {
+                    continue;
+                }
+                let stake = stake.unwrap();
                 if stake.balance != 0 || stake.rewards != 0 {
                     continue;
                 }
@@ -283,11 +292,34 @@ fn happy_path_deposit_distribute_claim_withdraw_close() {
     h.env.set_clock(clock);
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
 
+    // 200k/300k of a fully-vested 100k distribution → ~40k / ~60k within rounding.
+    let ata0 = common::ensure_ata(&mut h.env, &s0.pubkey());
+    let ata1 = common::ensure_ata(&mut h.env, &s1.pubkey());
+    let before0 = common::token_amount(&h.env, &ata0);
+    let before1 = common::token_amount(&h.env, &ata1);
+
     for staker in [&s0, &s1] {
         let ix = ore_stake_api::sdk::claim(staker.pubkey(), u64::MAX);
         assert!(h.env.execute_instruction(ix, &[staker]).is_ok());
         rf = check_invariants(&h.env, &authorities, rf).unwrap();
     }
+
+    let claimed0 = common::token_amount(&h.env, &ata0) - before0;
+    let claimed1 = common::token_amount(&h.env, &ata1) - before1;
+    assert!(
+        (39_999..=40_001).contains(&claimed0),
+        "s0 claim expected ~40000, got {claimed0}"
+    );
+    assert!(
+        (59_999..=60_001).contains(&claimed1),
+        "s1 claim expected ~60000, got {claimed1}"
+    );
+    // Numeric fixed-point flooring can leave up to a couple of units as dust.
+    assert!(
+        (99_998..=100_000).contains(&(claimed0 + claimed1)),
+        "claims should sum to ~100000, got {}",
+        claimed0 + claimed1
+    );
 
     for staker in [&s0, &s1] {
         let ix = ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX);
@@ -302,5 +334,5 @@ fn happy_path_deposit_distribute_claim_withdraw_close() {
     }
 
     assert_eq!(h.treasury().total_staked, 0);
-    let _ = rf;
+    assert_eq!(rf, h.treasury().rewards_factor);
 }

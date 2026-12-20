@@ -39,12 +39,12 @@ fn resolve_program_so() -> PathBuf {
         return path;
     }
 
+    // Prefer a fresh local SBF build over the committed fixture so rebuilds are
+    // not silently shadowed by `tests/fixtures/ore_stake.so`.
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
-        manifest_dir.join("tests/fixtures/ore_stake.so"),
         manifest_dir.join("../target/deploy/ore_stake.so"),
-        PathBuf::from("target/deploy/ore_stake.so"),
-        PathBuf::from("program/tests/fixtures/ore_stake.so"),
+        manifest_dir.join("tests/fixtures/ore_stake.so"),
     ];
     for path in candidates {
         if path.is_file() {
@@ -53,7 +53,7 @@ fn resolve_program_so() -> PathBuf {
     }
     panic!(
         "ore_stake.so not found. Build with `cargo-build-sbf --manifest-path program/Cargo.toml`, \
-         or set {PROGRAM_SO_ENV} to the .so path. Tried fixtures and target/deploy."
+         or set {PROGRAM_SO_ENV} to the .so path. Tried target/deploy then fixtures."
     );
 }
 
@@ -258,8 +258,19 @@ pub fn check_invariants(
             sum_balances = sum_balances
                 .checked_add(stake.balance)
                 .ok_or_else(|| "balance sum overflow".to_string())?;
+
+            // Credited rewards plus lazily accrued, not-yet-written pending.
+            let mut owed = stake.rewards;
+            if treasury.rewards_factor > stake.rewards_factor {
+                let pending = ((treasury.rewards_factor - stake.rewards_factor)
+                    * Numeric::from_u64(stake.balance))
+                .to_u64();
+                owed = owed
+                    .checked_add(pending)
+                    .ok_or_else(|| "pending rewards overflow".to_string())?;
+            }
             sum_rewards = sum_rewards
-                .checked_add(stake.rewards)
+                .checked_add(owed)
                 .ok_or_else(|| "rewards sum overflow".to_string())?;
 
             let stake_tokens = spl_associated_token_account::get_associated_token_address(
@@ -291,11 +302,12 @@ pub fn check_invariants(
 
     let unvested = vesting.initial_amount.saturating_sub(vesting.vested_amount);
     let vault = token_amount(env, &ore_stake_api::state::treasury_tokens_address());
+    // vault >= Σ(stake.rewards + pending) + unvested
     let obligated = sum_rewards.saturating_add(unvested);
     if vault < obligated {
         return Err(format!(
-            "treasury vault insolvent: vault={vault} < unclaimed+unvested={obligated} \
-             (rewards={sum_rewards}, unvested={unvested})"
+            "treasury vault insolvent: vault={vault} < credited+pending+unvested={obligated} \
+             (owed={sum_rewards}, unvested={unvested})"
         ));
     }
 
