@@ -12,17 +12,22 @@ use solana_program::pubkey::Pubkey;
 use spl_token::state::{Account as SplTokenAccount, AccountState};
 use steel::*;
 
-/// Solver-friendly upper bound for amounts that flow through `Numeric` / I80F48.
+/// Solver-friendly upper bound for most paths that flow through `Numeric` / I80F48
+/// (stake deposit/withdraw/claim, rewards mono, extend amounts, etc.).
 /// Note: `Vesting::vest` calls `Numeric::from_fraction` whenever `total_staked > 0`,
-/// even if the vested delta is 0 — so any distribute/vest path with deposits pays
+/// even if the vested delta is 0 — so deposit-bearing vest/distribute paths pay
 /// this I80F48 cost. Keep small so CBMC finishes cleanly.
+/// (`proof_distribute_fresh_schedule` instead uses the larger `VEST_AMOUNT_MAX`
+/// for its single `from_fraction` vest.)
 const NUMERIC_AMOUNT_MAX: u64 = 256;
 
 /// Even tighter bound for the two-staker solvency harness (full vest + two claims).
 const SOLVENCY_AMOUNT_MAX: u64 = 64;
 
-/// Bound for pure `u64`/`u128` vesting schedule math (no `Numeric` update).
-/// Matches the largest amount exercised in unit tests (10k ORE); subset of `MAX_SUPPLY`.
+/// Bound for pure `u64`/`u128` vesting schedule math, and for
+/// `proof_distribute_fresh_schedule` (which also takes one `Numeric::from_fraction`
+/// vest when `total_staked > 0`). Matches the largest amount in unit tests
+/// (~10k ORE); subset of `MAX_SUPPLY`.
 const VEST_AMOUNT_MAX: u64 = 1_000_000_000_000_000;
 const _: () = assert!(VEST_AMOUNT_MAX <= MAX_SUPPLY);
 
@@ -288,8 +293,8 @@ fn proof_distribute_no_deposits_unchanged() {
 ///
 /// Assumes:
 /// - `vested_amount <= initial_amount <= VEST_AMOUNT_MAX`
-/// - `start_time == 0` and `now >= ONE_HOUR` so the inner `vest` completes the
-///   hour (pays any remainder, then `vested >= initial`)
+/// - `start_time == 0` and `ONE_HOUR <= now <= i64::MAX / 2` so the inner
+///   `vest` completes the hour (pays any remainder, then `vested >= initial`)
 /// - `1 <= total_staked <= VEST_AMOUNT_MAX`, `amount <= VEST_AMOUNT_MAX`
 #[kani::proof]
 fn proof_distribute_fresh_schedule() {

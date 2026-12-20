@@ -27,8 +27,8 @@ Harnesses live in `api/src/kani_proofs.rs`.
 | Symbol | Value | Meaning |
 |---|---|---|
 | `MAX_SUPPLY` | `3_000_000 * 10^11` | ORE mint cap (`ore-mint-api`); referenced only as an upper ceiling for `VEST_AMOUNT_MAX` |
-| `VEST_AMOUNT_MAX` | `10^15` (~10k ORE) | Pure `u64`/`u128` vesting schedule math (subset of `MAX_SUPPLY`; the bound actually assumed) |
-| `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for paths through `Numeric` / I80F48 (vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta). Also used for extend amounts (so `new_initial < ONE_HOUR` here; front-load slack is 0 and the general inequality specializes to equality) |
+| `VEST_AMOUNT_MAX` | `10^15` (~10k ORE) | Bound for pure `u64`/`u128` schedule math and for `proof_distribute_fresh_schedule` (which also takes one `Numeric::from_fraction` vest). Subset of `MAX_SUPPLY`; the bound actually assumed |
+| `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for most `Numeric` / I80F48 paths (stake ops, rewards mono, extend amounts). Vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta. Under this bound `new_initial < ONE_HOUR`, so extend front-load slack is 0 and the general inequality specializes to equality. (Fresh-schedule uses `VEST_AMOUNT_MAX` instead.) |
 | `SOLVENCY_AMOUNT_MAX` | `64` | Two-staker solvency domain (SAT/CBMC solver limit; property scales because fixed-point div/mul truncate and `to_u64` floors) |
 | `ONE_HOUR` | `3600` | Vesting period (seconds) |
 
@@ -44,7 +44,7 @@ Harnesses live in `api/src/kani_proofs.rs`.
 | `proof_vest_at_start_unvested_zero` | `now == start_time` and `vested == 0` ⇒ delta `0` | `initial <= VEST_AMOUNT_MAX`; `0 <= start <= i64::MAX/2` |
 | `proof_vest_idempotent_same_timestamp` | Second `vest` at the same `now` returns `0` | well-formed + consistent (`<= VEST_AMOUNT_MAX`); starts `vested == 0`; `total_staked == 0` |
 | `proof_distribute_no_deposits_unchanged` | `total_staked == 0` ⇒ `Err(NoDeposits)` and vesting/treasury (incl. `rewards_factor`) unchanged | unrestricted vesting + amount; factor via `from_u64` in `0..=NUMERIC_AMOUNT_MAX` |
-| `proof_distribute_fresh_schedule` | After inner vest completes the hour ⇒ `start_time = now`, `initial = amount`, `vested = 0` | `vested <= initial <= VEST_AMOUNT_MAX`; `now >= ONE_HOUR`; `amount, total_staked <= VEST_AMOUNT_MAX`; `total_staked > 0` |
+| `proof_distribute_fresh_schedule` | After inner vest completes the hour ⇒ `start_time = now`, `initial = amount`, `vested = 0` | `vested <= initial <= VEST_AMOUNT_MAX`; `ONE_HOUR <= now <= i64::MAX / 2`; `amount, total_staked <= VEST_AMOUNT_MAX`; `total_staked > 0` |
 | `proof_distribute_extend_invariants` | Active extend ⇒ `initial += amount`, vested unchanged, and at `now`: `s >= vested` and `s - vested <= (initial - 1) / ONE_HOUR` | fixed mid-point `elapsed = ONE_HOUR/2`; amounts/`total_staked` within `NUMERIC_AMOUNT_MAX` |
 
 ### Stake
