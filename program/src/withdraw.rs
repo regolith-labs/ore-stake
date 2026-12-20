@@ -10,7 +10,6 @@ pub fn process_withdraw(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramRes
 
     // Load accounts.
     let clock = Clock::get()?;
-    let now = clock.unix_timestamp;
     let [signer_info, mint_info, recipient_info, stake_info, stake_tokens_info, treasury_info, vesting_info, system_program, token_program, associated_token_program, ore_stake_program] =
         accounts
     else {
@@ -53,7 +52,7 @@ pub fn process_withdraw(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramRes
     }
 
     // Withdraw from stake account.
-    let amount = stake.withdraw(amount, now, treasury, vesting)?;
+    let amount = stake.withdraw(amount, &clock, treasury, vesting)?;
 
     // Transfer ORE to recipient.
     transfer_signed(
@@ -68,7 +67,7 @@ pub fn process_withdraw(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramRes
     // Safety check.
     let stake_tokens =
         stake_tokens_info.as_associated_token_account(stake_info.key, mint_info.key)?;
-    if !Stake::reserves_ok(stake_tokens.amount(), stake.balance) {
+    if stake_tokens.amount() < stake.balance {
         return Err(OreStakeError::InsufficientReserves.into());
     }
 
@@ -79,7 +78,7 @@ pub fn process_withdraw(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramRes
             disc: OreStakeEvent::Withdraw as u64,
             authority: *signer_info.key,
             amount,
-            ts: now,
+            ts: clock.unix_timestamp,
         }
         .to_bytes(),
     )?;

@@ -12,7 +12,6 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
 
     // Load accounts.
     let clock = Clock::get()?;
-    let now = clock.unix_timestamp;
     let [signer_info, payer_info, mint_info, sender_info, stake_info, stake_tokens_info, treasury_info, vesting_info, system_program, token_program, associated_token_program, ore_stake_program] =
         accounts
     else {
@@ -48,7 +47,15 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
             &[STAKE, &signer_info.key.to_bytes()],
         )?;
         let stake = stake_info.as_account_mut::<Stake>(&ore_stake_api::ID)?;
-        *stake = Stake::new(*signer_info.key, now, treasury);
+        stake.authority = *signer_info.key;
+        stake.balance = 0;
+        stake.compound_fee_reserve = 0;
+        stake.last_claim_at = clock.unix_timestamp;
+        stake.last_deposit_at = clock.unix_timestamp;
+        stake.last_withdraw_at = clock.unix_timestamp;
+        stake.rewards_factor = treasury.rewards_factor;
+        stake.rewards = 0;
+        stake.lifetime_rewards = 0;
         stake
     } else {
         stake_info
@@ -72,7 +79,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
     }
 
     // Deposit into stake account.
-    let amount = stake.deposit(amount, now, treasury, sender.amount(), vesting)?;
+    let amount = stake.deposit(amount, &clock, treasury, &sender, vesting)?;
 
     // Transfer ORE to stake token account.
     transfer(
@@ -84,13 +91,14 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
     )?;
 
     // Transfer SOL to the stake account for compound fee.
-    let lamports = stake.set_compound_fee(compound_fee, compound_fee_deposit)?;
-    stake_info.collect(lamports, &payer_info)?;
+    stake.compound_fee = compound_fee;
+    stake.compound_fee_reserve += compound_fee_deposit;
+    stake_info.collect(compound_fee_deposit, &payer_info)?;
 
     // Safety check.
     let stake_tokens =
         stake_tokens_info.as_associated_token_account(stake_info.key, mint_info.key)?;
-    if !Stake::reserves_ok(stake_tokens.amount(), stake.balance) {
+    if stake_tokens.amount() < stake.balance {
         return Err(OreStakeError::InsufficientReserves.into());
     }
 
@@ -101,7 +109,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
             disc: OreStakeEvent::Deposit as u64,
             authority: *signer_info.key,
             amount,
-            ts: now,
+            ts: clock.unix_timestamp,
         }
         .to_bytes(),
     )?;

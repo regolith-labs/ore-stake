@@ -13,7 +13,6 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
 
     // Load accounts.
     let clock = Clock::get()?;
-    let now = clock.unix_timestamp;
     let [signer_info, sender_info, ore_mint_info, treasury_info, treasury_tokens_info, vesting_info, token_program, ore_stake_program] =
         accounts
     else {
@@ -37,10 +36,8 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
     token_program.is_program(&spl_token::ID)?;
     ore_stake_program.is_program(&ore_stake_api::ID)?;
 
-    // Update vesting schedule.
-    if !vesting.distribute(amount, now, treasury)? {
-        return Ok(());
-    }
+    // Vest unvested ORE and update the vesting schedule.
+    vesting.distribute(amount, &clock, treasury)?;
 
     // Transfer tokens to treasury for distribution to stakers
     transfer(
@@ -58,7 +55,7 @@ pub fn process_distribute(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramR
             disc: OreStakeEvent::Distribute as u64,
             amount,
             total_staked: treasury.total_staked,
-            ts: now,
+            ts: clock.unix_timestamp,
         }
         .to_bytes(),
     )?;
