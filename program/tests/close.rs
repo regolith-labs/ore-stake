@@ -9,14 +9,14 @@ use common::{
 use ore_stake_api::consts::ONE_HOUR;
 use steel::Numeric;
 use steel_fuzz::solana_sdk::instruction::InstructionError;
+use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
 
-fn deposit(h: &mut Harness, staker: &steel_fuzz::solana_sdk::signature::Keypair, amount: u64) {
+fn deposit(h: &mut Harness, staker: &Keypair, amount: u64) {
     let payer = h.env.payer().insecure_clone();
-    let ix = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amount, 0, 0);
-    assert!(
-        h.env.execute_instruction(ix, &[staker]).is_ok(),
-        "deposit failed"
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amount, 0, 0),
+        &[staker],
     );
 }
 
@@ -34,23 +34,16 @@ fn close_refused_when_balance_or_rewards_nonzero() {
     );
 
     let distributor = h.distributor.insecure_clone();
-    assert!(h
-        .env
-        .execute_instruction(
-            ore_stake_api::sdk::distribute(distributor.pubkey(), 40_000),
-            &[&distributor]
-        )
-        .is_ok());
+    h.exec_ok(
+        ore_stake_api::sdk::distribute(distributor.pubkey(), 40_000),
+        &[&distributor],
+    );
     warp_forward(&mut h.env, ONE_HOUR);
 
-    // Withdraw principal; vested rewards remain on the stake account.
-    assert!(h
-        .env
-        .execute_instruction(
-            ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
-            &[&staker]
-        )
-        .is_ok());
+    h.exec_ok(
+        ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
+        &[&staker],
+    );
     let stake = h.stake_of(&staker.pubkey()).expect("stake");
     assert_eq!(stake.balance, 0);
     assert!(
@@ -73,13 +66,10 @@ fn close_returns_donated_tokens_and_refunds_rent() {
     let mint_authority = h.mint_authority.insecure_clone();
     deposit(&mut h, &staker, 50_000);
 
-    assert!(h
-        .env
-        .execute_instruction(
-            ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
-            &[&staker]
-        )
-        .is_ok());
+    h.exec_ok(
+        ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
+        &[&staker],
+    );
     assert_eq!(h.stake_of(&staker.pubkey()).unwrap().balance, 0);
     assert_eq!(h.stake_of(&staker.pubkey()).unwrap().rewards, 0);
 
@@ -87,7 +77,6 @@ fn close_returns_donated_tokens_and_refunds_rent() {
     let stake_tokens = stake_tokens_address(&staker.pubkey());
     let recipient = common::ensure_ata(&mut h.env, &staker.pubkey());
 
-    // Donate ORE directly into the stake ATA (above tracked balance).
     const DONATION: u64 = 12_345;
     mint_ore_to(&mut h.env, &mint_authority, &stake_tokens, DONATION);
     assert_eq!(common::token_amount(&h.env, &stake_tokens), DONATION);
@@ -97,17 +86,13 @@ fn close_returns_donated_tokens_and_refunds_rent() {
     let stake_lamports = lamports(&h.env, &stake_addr);
     let stake_token_lamports = lamports(&h.env, &stake_tokens);
 
-    assert!(h
-        .env
-        .execute_instruction(ore_stake_api::sdk::close(staker.pubkey()), &[&staker])
-        .is_ok());
+    h.exec_ok(ore_stake_api::sdk::close(staker.pubkey()), &[&staker]);
 
     assert!(h.stake_of(&staker.pubkey()).is_none());
     assert_eq!(
         common::token_amount(&h.env, &recipient),
         recipient_before + DONATION
     );
-    // LiteSVM charges a signature fee; stake + stake-token lamports still refund to signer.
     let gained = lamports(&h.env, &staker.pubkey()).saturating_sub(signer_before);
     assert!(
         gained + 10_000 >= stake_lamports + stake_token_lamports,
@@ -128,20 +113,14 @@ fn deposit_withdraw_close_deposit_reopen_cycle() {
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
     assert_eq!(h.stake_of(&staker.pubkey()).unwrap().balance, 80_000);
 
-    assert!(h
-        .env
-        .execute_instruction(
-            ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
-            &[&staker]
-        )
-        .is_ok());
+    h.exec_ok(
+        ore_stake_api::sdk::withdraw(staker.pubkey(), u64::MAX),
+        &[&staker],
+    );
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
     assert_eq!(h.treasury().total_staked, 0);
 
-    assert!(h
-        .env
-        .execute_instruction(ore_stake_api::sdk::close(staker.pubkey()), &[&staker])
-        .is_ok());
+    h.exec_ok(ore_stake_api::sdk::close(staker.pubkey()), &[&staker]);
     assert!(h.stake_of(&staker.pubkey()).is_none());
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
 

@@ -16,12 +16,15 @@ use ore_stake_api::state::{Stake, Treasury, Vesting};
 use solana_program::program_option::COption;
 use solana_program::program_pack::Pack;
 use steel::{AccountDeserialize, Discriminator, Numeric};
+use steel_fuzz::instruction_error;
 use steel_fuzz::solana_sdk::account::Account;
+use steel_fuzz::solana_sdk::clock::Clock;
+use steel_fuzz::solana_sdk::instruction::{AccountMeta, Instruction, InstructionError};
 use steel_fuzz::solana_sdk::native_token::LAMPORTS_PER_SOL;
 use steel_fuzz::solana_sdk::pubkey::Pubkey;
 use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
-use steel_fuzz::FuzzEnv;
+use steel_fuzz::{FuzzEnv, TxOutcome};
 
 pub const PROGRAM_SO_ENV: &str = "ORE_STAKE_SO";
 
@@ -244,6 +247,15 @@ impl Harness {
     pub fn stake_of(&self, authority: &Pubkey) -> Option<Stake> {
         try_read_account(&self.env, &ore_stake_api::state::stake_pda(*authority).0)
     }
+
+    pub fn exec_ok(&mut self, ix: Instruction, signers: &[&Keypair]) {
+        let outcome = self.env.execute_instruction(ix, signers);
+        assert!(
+            outcome.is_ok(),
+            "instruction failed: {:?}",
+            outcome.as_ref().err()
+        );
+    }
 }
 
 /// Protocol invariants checked after every successful fuzz step.
@@ -359,18 +371,13 @@ pub fn lamports(env: &FuzzEnv, address: &Pubkey) -> u64 {
 }
 
 pub fn warp_forward(env: &mut FuzzEnv, seconds: i64) {
-    let mut clock: steel_fuzz::solana_sdk::clock::Clock = env.clock();
+    let mut clock: Clock = env.clock();
     clock.unix_timestamp = clock.unix_timestamp.saturating_add(seconds);
     clock.slot = clock.slot.saturating_add(1);
     env.set_clock(clock);
 }
 
-pub fn replace_account(
-    ix: &steel_fuzz::solana_sdk::instruction::Instruction,
-    index: usize,
-    pubkey: Pubkey,
-) -> steel_fuzz::solana_sdk::instruction::Instruction {
-    use steel_fuzz::solana_sdk::instruction::AccountMeta;
+pub fn replace_account(ix: &Instruction, index: usize, pubkey: Pubkey) -> Instruction {
     let mut ix = ix.clone();
     let meta = &mut ix.accounts[index];
     *meta = if meta.is_writable {
@@ -381,12 +388,7 @@ pub fn replace_account(
     ix
 }
 
-pub fn assert_ix_error(
-    outcome: &steel_fuzz::TxOutcome,
-    expected: steel_fuzz::solana_sdk::instruction::InstructionError,
-    label: &str,
-) {
-    use steel_fuzz::instruction_error;
+pub fn assert_ix_error(outcome: &TxOutcome, expected: InstructionError, label: &str) {
     assert!(outcome.is_err(), "{label} should reject, got ok");
     let actual = instruction_error(outcome);
     assert_eq!(

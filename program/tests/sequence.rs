@@ -166,12 +166,8 @@ fn generate_step(
                 let treasury =
                     common::read_account::<Treasury>(env, &ore_stake_api::state::treasury_pda().0);
                 if treasury.total_staked == 0 {
-                    // Prefer refill over a guaranteed NoDeposits failure (fuzzer
-                    // requires successful txs). Force a deposit next loop.
                     continue;
                 }
-                // Distribute asserts sender.amount() >= amount (no clamp), so keep
-                // amounts fundable. u64::MAX is covered on deposit/withdraw/claim.
                 let amount = match rng.gen_range(0..5) {
                     0 => 1,
                     _ => rng.gen_range(1..20_000u64),
@@ -199,7 +195,6 @@ fn generate_step(
                 let mut clock: Clock = env.clock();
                 clock.unix_timestamp = clock.unix_timestamp.saturating_add(ONE_HOUR / 4);
                 env.set_clock(clock);
-                // Mix partial claims with u64::MAX / 0.
                 let amount = pick_amount(rng, stake.rewards.max(1));
                 return Some(GeneratedStep {
                     label: format!("claim-s{staker_idx}-amt{amount}"),
