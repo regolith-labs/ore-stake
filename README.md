@@ -24,6 +24,11 @@ A staking protocol for ORE holders to receive a share of protocol revenues.
 - [`Treasury`](api/src/state/treasury.rs) – Singleton tracking the global rewards factor and total staked amount.
 - [`Vesting`](api/src/state/vesting.rs) – Singleton tracking the current reward vesting schedule.
 
+## Formal Verification
+
+- [`Formal Verification Report`](docs/formal-verification-report.pdf) – Covers the 13 Kani formal verification proofs in `ore-stake-api` and the `steel-fuzz` LiteSVM adversarial and invariant test suite for `ore-stake-program`.
+- [`Kani Proofs`](api/KANI.md) – Harnesses, solver domains, and local reproduction commands.
+
 ## Tests
 
 To run the test suite, use the Solana toolchain:
