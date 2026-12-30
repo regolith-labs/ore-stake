@@ -1,6 +1,4 @@
 <!DOCTYPE html>
-<!-- Build: pip install weasyprint==70.0 && python3 -m weasyprint docs/formal-verification-report.html docs/formal-verification-report.pdf
-     Fonts: docs/fonts (Inter Bold, IBM Plex Sans Regular/SemiBold/Bold, IBM Plex Serif Regular/Italic, JetBrains Mono Regular/SemiBold/Bold). Requires Pango. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -136,7 +134,9 @@
     }
     .box.accent { border-color: #047857; }
     .layer.l2 .box.accent { border-color: #0369a1; }
-    .box .t { font-weight: 700; font-size: 11px; }
+    .box .t { font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 11px; }
+    .layer.l1 .box.accent .t { color: #047857; }
+    .layer.l2 .box.accent .t { color: #0369a1; }
     .box .d { color: #475569; font-size: 10px; }
     .conn {
       flex: 1;
@@ -167,16 +167,26 @@
       height: 0;
       border-top: 4px solid transparent;
       border-bottom: 4px solid transparent;
+      border-right: 7px solid #047857;
     }
-    .conn.left .head { border-right: 7px solid #047857; }
-    .conn.right .head { border-left: 7px solid #0369a1; }
+    .layer.l2 .conn .head { border-right-color: #0369a1; }
     .down {
-      text-align: center;
-      color: #0369a1;
-      font-size: 10px;
-      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       margin: -2px 0 8px;
     }
+    .down .stem { width: 1.5px; height: 8px; background: #0369a1; }
+    .down .lbl {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: #0369a1;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 1px 8px;
+    }
+    .layer.l2 .tag.below { margin: 8px 0 0; }
     .caption {
       color: #64748b;
       font-size: 10px;
@@ -210,7 +220,9 @@
       font-size: 10.5px;
     }
     tr:nth-child(even) td { background: #f8fafc; }
+    table.matrix td:first-child { font-weight: 700; }
     td.layer, td.status { white-space: nowrap; }
+    td.status .badge.b-bound { white-space: normal; }
     .formula {
       background: #f8fafc;
       border: 1px solid #e2e8f0;
@@ -306,14 +318,14 @@
         <div class="box accent"><div class="t">Kani verifier</div><div class="d">13 #[cfg(kani)] proofs<br>Exhaustive CBMC check</div></div>
       </div>
     </div>
-    <div class="down">↑ Calls state math</div>
+    <div class="down"><div class="stem"></div><div class="lbl">Calls state math</div><div class="stem"></div></div>
     <div class="layer l2">
       <div class="flow">
         <div class="box"><div class="t">ore-stake-program</div><div class="d">Steel account validation<br>+ SPL Token CPIs</div></div>
-        <div class="conn right"><div class="line"></div><div class="lbl">Fuzz-tests .so</div><div class="line"></div><div class="head"></div></div>
+        <div class="conn left"><div class="head"></div><div class="line"></div><div class="lbl">Fuzz-tests .so</div><div class="line"></div></div>
         <div class="box accent"><div class="t">steel-fuzz (LiteSVM)</div><div class="d">33 adversarial &amp; invariant<br>tests on .so</div></div>
       </div>
-      <div class="tag" style="margin: 8px 0 0;">LAYER 2 · COMPILED sBPF ADVERSARIAL &amp; INVARIANT FUZZING</div>
+      <div class="tag below">LAYER 2 · COMPILED sBPF ADVERSARIAL &amp; INVARIANT FUZZING</div>
     </div>
     <div class="caption">Figure 1: Separation between pure Rust state transitions verified by Kani and compiled sBPF runtime behavior tested by steel-fuzz.</div>
   </div>
@@ -359,7 +371,7 @@
     <div class="eq">s − vested ≤ <span class="frac"><span class="top">initial − 1</span><span class="bot">ONE_HOUR</span></span></div>
     <div class="note">Upper bound on same-timestamp front-loading during active schedule extension (≤ 1 second of linear vesting)</div>
   </div>
-  <p>Kani checks this inequality only where <code>new_initial &lt; ONE_HOUR</code> (slack 0); the general bound follows from <code>div_ceil</code>: <code>new_elapsed·new_initial ≤ vested·ONE_HOUR + new_initial − 1</code>. Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed.</p>
+  <p>Kani checks this inequality only where <code>new_initial &lt; ONE_HOUR</code> at <code>elapsed = ONE_HOUR / 2</code> (slack 0); the general bound follows from <code>div_ceil</code>: <code>new_elapsed·new_initial ≤ vested·ONE_HOUR + new_initial − 1</code>. Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed.</p>
 
   <h2><span class="num">03</span>Why Kani Instead of Lean 4</h2>
   <table>
@@ -399,7 +411,7 @@
   </ul>
 
   <h2><span class="num">05</span>Bug Protection Matrix (Proven vs. Fuzz-Tested vs. Out of Scope)</h2>
-  <table>
+  <table class="matrix">
     <thead>
       <tr><th>BUG CLASS</th><th>LAYER</th><th>STATUS</th><th>EVIDENCE &amp; SCOPE</th></tr>
     </thead>
@@ -431,7 +443,7 @@
       <tr>
         <td>Active schedule extension jump</td>
         <td class="layer"><code>ore-stake-api</code></td>
-        <td class="status"><span class="badge b-bound">Bound (hand-derived; Kani checks slack = 0 case)</span></td>
+        <td class="status"><span class="badge b-bound">Bound (hand-derived;<br>Kani checks slack = 0 case)</span></td>
         <td><code>div_ceil</code> rounding can front-load at most 1 second of vesting (<code>(initial - 1) / ONE_HOUR</code>), never exceeding total distributed rewards.</td>
       </tr>
       <tr>
