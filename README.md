@@ -29,7 +29,7 @@ A staking protocol for ORE holders to receive a share of protocol revenues.
 - [`Formal Verification Report`](docs/formal-verification-report.pdf) – Covers the 13 Kani formal verification proofs in `ore-stake-api` and the `steel-fuzz` LiteSVM adversarial and invariant test suite for `ore-stake-program`.
 - [`Kani Proofs`](api/KANI.md) – Harnesses, solver domains, and local reproduction commands.
 
-Build the report PDF with `python3 -m weasyprint docs/formal-verification-report.html docs/formal-verification-report.pdf`. Requires `pip install weasyprint==70.0` and the Pango system libraries.
+Build the report PDF with `python3 -m weasyprint docs/formal-verification-report.html docs/formal-verification-report.pdf`. Requires `pip install weasyprint==70.0`, Pango, and HarfBuzz-Subset >= 4.1.0 (`libharfbuzz-subset0` on Debian/Ubuntu); without HarfBuzz-Subset the PDF bytes differ.
 
 ## Tests
 
