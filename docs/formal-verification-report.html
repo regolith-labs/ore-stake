@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- Build: weasyprint docs/formal-verification-report.html docs/formal-verification-report.pdf -->
+<!-- Build: pip install weasyprint==70.0 && python3 -m weasyprint docs/formal-verification-report.html docs/formal-verification-report.pdf
+     Fonts: docs/fonts (Inter Bold, IBM Plex Sans Regular/SemiBold/Bold, IBM Plex Serif Regular/Italic, JetBrains Mono Regular/SemiBold/Bold). Requires Pango. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -8,19 +9,29 @@
   <meta name="description" content="How Regolith Labs split state math from Solana runtime checks in Steel, formally verified ore-stake-api with 13 Kani proofs, and published steel-fuzz to adversarially test compiled .so binaries.">
   <meta name="keywords" content="ORE, Regolith Labs, Steel, Kani, steel-fuzz, LiteSVM, Solana, Formal Verification, Fuzzing">
   <style>
+    @font-face { font-family: Inter; src: url("fonts/Inter-Bold.ttf"); font-weight: 700; }
+    @font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-Regular.ttf"); font-weight: 400; }
+    @font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-SemiBold.ttf"); font-weight: 600; }
+    @font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-Bold.ttf"); font-weight: 700; }
+    @font-face { font-family: "IBM Plex Serif"; src: url("fonts/IBMPlexSerif-Regular.ttf"); font-weight: 400; }
+    @font-face { font-family: "IBM Plex Serif"; src: url("fonts/IBMPlexSerif-Italic.ttf"); font-weight: 400; font-style: italic; }
+    @font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Regular.ttf"); font-weight: 400; }
+    @font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-SemiBold.ttf"); font-weight: 600; }
+    @font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Bold.ttf"); font-weight: 700; }
+
     @page {
       size: letter;
-      margin: 0.48in 0.52in 0.52in 0.52in;
+      margin: 0.52in 0.55in 0.52in 0.55in;
       @bottom-left {
         content: "Regolith Labs · Formal Verification of ORE Stake Program";
         font-family: "IBM Plex Sans", sans-serif;
-        font-size: 8.5px;
+        font-size: 9px;
         color: #64748b;
       }
       @bottom-right {
         content: "Page " counter(page) " of " counter(pages);
         font-family: "IBM Plex Sans", sans-serif;
-        font-size: 8.5px;
+        font-size: 9px;
         color: #64748b;
       }
     }
@@ -29,148 +40,206 @@
     body {
       font-family: "IBM Plex Sans", sans-serif;
       color: #0f172a;
-      font-size: 10.4px;
-      line-height: 1.38;
+      font-size: 12px;
+      line-height: 1.4;
     }
     .kicker {
       display: flex;
       justify-content: space-between;
-      font-size: 8.4px;
-      letter-spacing: 0.14em;
+      font-size: 9px;
+      letter-spacing: 0.16em;
       color: #64748b;
       font-weight: 600;
       text-transform: uppercase;
     }
-    .rule { border: 0; border-top: 1.6px solid #0f172a; margin: 6px 0 12px; }
+    .rule { border: 0; border-top: 2px solid #0f172a; margin: 7px 0 14px; }
     h1 {
       font-family: Inter, "IBM Plex Sans", sans-serif;
-      font-size: 22.5px;
+      font-size: 24px;
       line-height: 1.15;
-      margin: 0 0 6px;
+      margin: 0 0 7px;
       letter-spacing: -0.02em;
     }
-    .subtitle { color: #334155; font-size: 11px; margin: 0 0 12px; }
-    .stats { display: flex; gap: 8px; margin: 0 0 12px; }
+    .subtitle { color: #334155; font-size: 12.5px; margin: 0 0 14px; }
+    .stats { display: flex; margin: 0 0 14px; }
     .stat {
       flex: 1;
       border: 1px solid #e2e8f0;
       border-top: 3px solid #047857;
       border-radius: 6px;
-      padding: 8px 9px 7px;
+      padding: 9px 10px 8px;
       background: #fff;
+      margin-right: 8px;
     }
+    .stat:last-child { margin-right: 0; }
     .stat:nth-child(2) { border-top-color: #0369a1; }
     .stat:nth-child(3) { border-top-color: #0f172a; }
     .stat:nth-child(4) { border-top-color: #b45309; }
     .stat .n {
       font-family: Inter, sans-serif;
       font-weight: 700;
-      font-size: 18px;
+      font-size: 20px;
       line-height: 1.1;
     }
-    .stat .l { font-weight: 600; font-size: 9.4px; margin-top: 2px; }
-    .stat .s { color: #64748b; font-size: 8.5px; margin-top: 1px; }
+    .stat .l { font-weight: 600; font-size: 10.5px; margin-top: 2px; }
+    .stat .s { color: #64748b; font-size: 9.5px; margin-top: 1px; }
     .callout {
       background: #fffbeb;
       border: 1px solid #fde68a;
       border-left: 4px solid #d97706;
       border-radius: 6px;
-      padding: 8px 10px 8px 12px;
-      margin: 0 0 14px;
+      padding: 9px 12px 9px 12px;
+      margin: 0 0 16px;
     }
     .callout .lbl {
       color: #b45309;
       font-weight: 700;
-      font-size: 8.6px;
+      font-size: 9.5px;
       letter-spacing: 0.08em;
       margin-bottom: 3px;
     }
     h2 {
       font-family: Inter, sans-serif;
-      font-size: 14.5px;
-      margin: 0 0 8px;
+      font-size: 16px;
+      margin: 0 0 9px;
       letter-spacing: -0.01em;
     }
     h2 .num { color: #c2410c; margin-right: 6px; }
     .arch {
       border: 1px solid #e2e8f0;
       border-radius: 8px;
-      padding: 10px 12px 8px;
+      padding: 12px 14px 8px;
       margin-bottom: 8px;
     }
     .layer {
       border-radius: 6px;
-      padding: 8px 10px 9px;
+      padding: 10px 12px 10px;
       margin-bottom: 8px;
     }
     .layer.l1 { background: #ecfdf5; border: 1px solid #a7f3d0; }
     .layer.l2 { background: #eff6ff; border: 1px solid #bfdbfe; }
     .layer .tag {
-      font-size: 8px;
+      font-size: 9px;
       font-weight: 700;
       letter-spacing: 0.08em;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
     .layer.l1 .tag { color: #047857; }
     .layer.l2 .tag { color: #0369a1; }
-    .flow { display: flex; align-items: center; gap: 8px; }
+    .flow { display: flex; align-items: center; }
     .box {
       background: #fff;
-      border: 1.4px solid #0f172a;
+      border: 1.5px solid #0f172a;
       border-radius: 5px;
-      padding: 6px 8px;
-      min-width: 168px;
+      padding: 7px 9px;
+      width: 188px;
     }
     .box.accent { border-color: #047857; }
     .layer.l2 .box.accent { border-color: #0369a1; }
-    .box .t { font-weight: 700; font-size: 10px; }
-    .box .d { color: #475569; font-size: 8.6px; }
-    .arrow { color: #047857; font-size: 8.5px; font-weight: 600; text-align: center; flex: 1; }
-    .layer.l2 .arrow { color: #0369a1; }
-    .down { text-align: center; color: #0369a1; font-size: 8.5px; font-weight: 600; margin: -2px 0 6px; }
-    .caption { color: #64748b; font-size: 8.6px; font-style: italic; margin: 2px 0 10px; }
-    p { margin: 0 0 8px; }
-    code, .mono { font-family: "IBM Plex Mono", monospace; font-size: 9.1px; }
-    table { width: 100%; border-collapse: collapse; margin: 0 0 10px; }
+    .box .t { font-weight: 700; font-size: 11px; }
+    .box .d { color: #475569; font-size: 10px; }
+    .conn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      margin: 0 8px;
+    }
+    .conn .line { flex: 1; height: 1.5px; background: #047857; }
+    .layer.l2 .conn .line { background: #0369a1; }
+    .conn .lbl {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 999px;
+      padding: 1px 8px;
+      margin: 0 4px;
+      white-space: nowrap;
+    }
+    .layer.l2 .conn .lbl {
+      color: #0369a1;
+      background: #eff6ff;
+      border-color: #bfdbfe;
+    }
+    .conn .head {
+      width: 0;
+      height: 0;
+      border-top: 4px solid transparent;
+      border-bottom: 4px solid transparent;
+    }
+    .conn.left .head { border-right: 7px solid #047857; }
+    .conn.right .head { border-left: 7px solid #0369a1; }
+    .down {
+      text-align: center;
+      color: #0369a1;
+      font-size: 10px;
+      font-weight: 600;
+      margin: -2px 0 8px;
+    }
+    .caption {
+      color: #64748b;
+      font-size: 10px;
+      font-family: "IBM Plex Serif", serif;
+      font-style: italic;
+      margin: 2px 0 10px;
+    }
+    p { margin: 0 0 9px; }
+    code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.86em;
+      font-variant-ligatures: none;
+      background: #f1f5f9;
+      border-radius: 3px;
+      padding: 0 3px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 0 0 11px; }
     th {
       background: #0f172a;
       color: #fff;
       text-align: left;
-      font-size: 8.3px;
+      font-size: 9.5px;
       letter-spacing: 0.04em;
-      padding: 5px 6px;
+      padding: 6px 7px;
       font-weight: 600;
     }
     td {
       border-bottom: 1px solid #e2e8f0;
-      padding: 5px 6px;
+      padding: 6px 7px;
       vertical-align: top;
-      font-size: 9.2px;
+      font-size: 10.5px;
     }
     tr:nth-child(even) td { background: #f8fafc; }
+    td.layer, td.status { white-space: nowrap; }
     .formula {
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 6px;
       text-align: center;
-      padding: 10px 8px 8px;
-      margin: 6px 0 8px;
+      padding: 12px 8px 8px;
+      margin: 6px 0 9px;
     }
     .formula .eq {
       font-family: "IBM Plex Serif", serif;
-      font-size: 15px;
+      font-size: 16px;
     }
     .formula .frac { display: inline-block; vertical-align: middle; text-align: center; }
     .formula .frac .top { border-bottom: 1px solid #0f172a; padding: 0 4px 1px; display: block; }
     .formula .frac .bot { padding: 1px 4px 0; display: block; }
-    .formula .note { color: #64748b; font-size: 8.4px; font-style: italic; margin-top: 6px; }
-    ul { margin: 0 0 10px; padding-left: 16px; }
-    li { margin: 0 0 6px; }
+    .formula .note {
+      color: #64748b;
+      font-size: 10px;
+      font-family: "IBM Plex Serif", serif;
+      font-style: italic;
+      margin-top: 6px;
+    }
+    ul { margin: 0 0 11px; padding-left: 18px; }
+    li { margin: 0 0 7px; }
     .badge {
       display: inline-block;
       border-radius: 999px;
       padding: 1px 7px;
-      font-size: 8px;
+      font-size: 9px;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -183,23 +252,25 @@
       background: #0f172a;
       color: #e2e8f0;
       border-radius: 8px;
-      padding: 10px 12px;
-      font-family: "IBM Plex Mono", monospace;
-      font-size: 9px;
+      padding: 12px 14px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      font-variant-ligatures: none;
       line-height: 1.45;
-      margin: 0 0 10px;
+      margin: 0 0 11px;
       white-space: pre-wrap;
     }
     pre .c { color: #94a3b8; }
     a { color: #0369a1; text-decoration: none; }
-    .links td { font-size: 9px; }
-    .src { color: #475569; font-size: 9px; margin: 8px 0 10px; }
+    .links td { font-size: 10.5px; }
+    .links td:first-child { font-family: "JetBrains Mono", monospace; font-size: 10px; white-space: nowrap; }
+    .src { color: #475569; font-size: 10.5px; margin: 8px 0 10px; }
     .pub {
       display: flex;
       justify-content: space-between;
       color: #64748b;
-      font-size: 9px;
-      margin-top: 8px;
+      font-size: 10.5px;
+      margin-top: 10px;
     }
     .page-break { break-before: page; }
   </style>
@@ -231,18 +302,18 @@
       <div class="tag">LAYER 1 · PURE RUST FORMAL VERIFICATION (SOURCE)</div>
       <div class="flow">
         <div class="box"><div class="t">ore-stake-api</div><div class="d">Pure Rust state math:<br>Stake, Treasury, Vesting</div></div>
-        <div class="arrow">Formally verifies →</div>
+        <div class="conn left"><div class="head"></div><div class="line"></div><div class="lbl">Formally verifies</div><div class="line"></div></div>
         <div class="box accent"><div class="t">Kani verifier</div><div class="d">13 #[cfg(kani)] proofs<br>Exhaustive CBMC check</div></div>
       </div>
     </div>
-    <div class="down">Calls state math ↓</div>
+    <div class="down">↑ Calls state math</div>
     <div class="layer l2">
-      <div class="tag">LAYER 2 · COMPILED sBPF ADVERSARIAL &amp; INVARIANT FUZZING</div>
       <div class="flow">
         <div class="box"><div class="t">ore-stake-program</div><div class="d">Steel account validation<br>+ SPL Token CPIs</div></div>
-        <div class="arrow">← Fuzz-tests .so</div>
+        <div class="conn right"><div class="line"></div><div class="lbl">Fuzz-tests .so</div><div class="line"></div><div class="head"></div></div>
         <div class="box accent"><div class="t">steel-fuzz (LiteSVM)</div><div class="d">33 adversarial &amp; invariant<br>tests on .so</div></div>
       </div>
+      <div class="tag" style="margin: 8px 0 0;">LAYER 2 · COMPILED sBPF ADVERSARIAL &amp; INVARIANT FUZZING</div>
     </div>
     <div class="caption">Figure 1: Separation between pure Rust state transitions verified by Kani and compiled sBPF runtime behavior tested by steel-fuzz.</div>
   </div>
@@ -258,17 +329,17 @@
     <tbody>
       <tr>
         <td>Vesting::vest conservation &amp; monotonicity</td>
-        <td>Conservation: <code>VEST_AMOUNT_MAX</code> (10<sup>15</sup>), <code>start ≤ now ≤ start + 2·ONE_HOUR</code>, <code>total_staked = 0</code>. Monotonicity: <code>NUMERIC_AMOUNT_MAX</code> (256), <code>now ∈ 0..=ONE_HOUR</code>.</td>
+        <td>Conservation: <code>VEST_AMOUNT_MAX</code> (10<sup>15</sup>), <code>start &lt;= now &lt;= start + 2·ONE_HOUR</code>, <code>total_staked = 0</code>, schedule consistent at <code>now</code>. Monotonicity: <code>NUMERIC_AMOUNT_MAX</code> (256), <code>now ∈ 0..=ONE_HOUR</code>.</td>
         <td><code>vested_amount &lt;= initial_amount</code>, same-timestamp vest pays 0, <code>rewards_factor</code> never decreases from symbolic prior.</td>
       </tr>
       <tr>
         <td>Vesting::distribute no-deposits &amp; fresh reset</td>
-        <td>No-deposits: unrestricted vesting fields, amount, and <code>now</code>. Fresh schedule: <code>VEST_AMOUNT_MAX</code>, <code>ONE_HOUR ≤ now ≤ i64::MAX / 2</code>.</td>
+        <td>No-deposits: unrestricted vesting fields, amount, and <code>now</code>. Fresh schedule: <code>VEST_AMOUNT_MAX</code>, <code>start_time = 0</code>, <code>ONE_HOUR &lt;= now &lt;= i64::MAX / 2</code>.</td>
         <td><code>total_staked == 0</code> returns <code>NoDeposits</code> with zero state change; expired schedules vest remainder then set <code>start_time = now</code>, <code>initial_amount = amount</code>, <code>vested_amount = 0</code>.</td>
       </tr>
       <tr>
         <td>Vesting::distribute active extend bound</td>
-        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>. Under this bound <code>new_initial &lt; ONE_HOUR</code>, so front-load slack is 0.</td>
+        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>. Under this bound <code>new_initial &lt; ONE_HOUR</code>, so front-load slack is 0. General bound derived by hand from <code>div_ceil</code>.</td>
         <td><code>s &gt;= vested</code> and <code>s - vested &lt;= (initial - 1) / ONE_HOUR</code>.</td>
       </tr>
       <tr>
@@ -283,12 +354,12 @@
       </tr>
     </tbody>
   </table>
-  <p>Independent review of the Kani harnesses also caught a real scale-dependent rounding property in <code>Vesting::distribute</code>: when extending an active schedule at mainnet amounts (<code>new_initial &gt;= ONE_HOUR</code>), <code>div_ceil</code> can round <code>start_time</code> back by up to one second. An immediate vest at the same timestamp can therefore front-load a small amount bounded by:</p>
+  <p>When extending an active schedule at mainnet amounts (<code>new_initial &gt;= ONE_HOUR</code>), <code>div_ceil</code> can round <code>start_time</code> back by up to one second. An immediate vest at the same timestamp can therefore front-load a small amount bounded by:</p>
   <div class="formula">
     <div class="eq">s − vested ≤ <span class="frac"><span class="top">initial − 1</span><span class="bot">ONE_HOUR</span></span></div>
-    <div class="note">Exact upper bound on same-timestamp front-loading during active schedule extension (≤ 1 second of linear vesting)</div>
+    <div class="note">Upper bound on same-timestamp front-loading during active schedule extension (≤ 1 second of linear vesting)</div>
   </div>
-  <p>Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed. Documenting that exact bound instead of hiding it behind a tiny test cap is the kind of rigor formal verification forces.</p>
+  <p>Kani checks this inequality only where <code>new_initial &lt; ONE_HOUR</code> (slack 0); the general bound follows from <code>div_ceil</code>: <code>new_elapsed·new_initial ≤ vested·ONE_HOUR + new_initial − 1</code>. Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed.</p>
 
   <h2><span class="num">03</span>Why Kani Instead of Lean 4</h2>
   <table>
@@ -323,7 +394,7 @@
   <ul>
     <li><strong>Open-source crate with non-disruptive pins:</strong> Published open-source on crates.io as <code>steel-fuzz</code> v4.0.9 (<code>regolith-labs/steel</code> #90 and #91), built on LiteSVM with Rust 1.83 compatibility and ~2.1.10 Solana pins so consumers are never downgraded.</li>
     <li><strong>Single-property adversarial mutators:</strong> Alter exactly one property of a live account at a time (wrong owner, non-canonical PDA, on-curve PDA, missing signer, immutable account, zeroed discriminator) and assert the exact <code>InstructionError</code>. Stake PDAs checked with <code>has_seeds</code> expect <code>InvalidSeeds</code> for address spoofing; treasury and vesting accounts checked with <code>has_address</code> expect <code>InvalidAccountData</code>. Missing-writable on accounts whose handlers skip <code>is_writable</code> is rejected by LiteSVM with <code>ReadonlyDataModified</code> or <code>ReadonlyLamportChange</code>; crates.io steel 4.0.9 <code>is_writable</code> returns <code>MissingRequiredSignature</code> rather than <code>Immutable</code>.</li>
-    <li><strong>Deterministic seeded sequence fuzzing:</strong> Seeded <code>SequenceFuzzer</code> drives random multi-staker sequences across Deposit, Withdraw, Distribute, Claim, Compound, Close, and clock advances, replaying any failure deterministically from its seed. Five runs use 3 stakers: seed 42 / 40 steps, seed 7 / 32 steps, seed 99 / 48 steps, seed 123 / 64 steps, and seed 777 / 56 steps. After every successful step, <code>check_invariants</code> asserts that <code>rewards_factor</code> is non-decreasing, <code>vested_amount &lt;= initial_amount</code>, <code>sum(balances) == total_staked</code>, each stake ATA holds at least <code>stake.balance</code>, and the treasury vault covers <code>sum(rewards + pending) + unvested</code>.</li>
+    <li><strong>Deterministic seeded sequence fuzzing:</strong> Seeded <code>SequenceFuzzer</code> drives random multi-staker sequences across Deposit, Withdraw, Distribute, Claim, Compound, Close, and clock advances, replaying any failure deterministically from its seed. Five runs use 3 stakers: seed 42 / 40 steps, seed 7 / 32 steps, seed 99 / 48 steps, seed 123 / 64 steps, and seed 777 / 56 steps. After every step, <code>check_invariants</code> asserts that <code>rewards_factor</code> is non-decreasing, <code>vested_amount &lt;= initial_amount</code>, <code>sum(balances) == total_staked</code>, each stake ATA holds at least <code>stake.balance</code>, and the treasury vault covers <code>sum(rewards + pending) + unvested</code>.</li>
     <li><strong>33 LiteSVM tests across 6 suites on fresh <code>.so</code> builds:</strong> In ore-stake (#7, #8, and #10), every <code>cargo test --workspace --locked</code> run auto-builds a fresh <code>.so</code> via <code>cargo build-sbf</code> (no stale binary fixture) and executes 33 LiteSVM tests across 6 suites (<code>adversarial</code> 12, <code>sequence</code> 6, <code>compound</code> 5, <code>distribute_edges</code> 4, <code>close</code> 3, <code>substitutions</code> 3) covering full Compound &amp; Close lifecycles, token/mint/program substitutions, Distribute edges, and tougher multi-staker sequences (pool-empty/refill, close/reopen, partial/ <code>0</code> / <code>u64::MAX</code> claims).</li>
   </ul>
 
@@ -335,80 +406,79 @@
     <tbody>
       <tr>
         <td>Reward inflation from rounding</td>
-        <td><code>ore-stake-api</code></td>
-        <td><span class="badge b-proven">Proven (Kani)</span></td>
+        <td class="layer"><code>ore-stake-api</code></td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
         <td>Two-staker claims satisfy <code>claimed_a + claimed_b &lt;= distributed_amount</code> (exhaustive to 64 units; scales by fixed-point truncation and <code>to_u64</code> floor).</td>
       </tr>
       <tr>
         <td>Deposit / withdraw balance drift or underflow</td>
-        <td><code>ore-stake-api</code></td>
-        <td><span class="badge b-proven">Proven (Kani)</span></td>
+        <td class="layer"><code>ore-stake-api</code></td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
         <td><code>stake.balance</code> and <code>treasury.total_staked</code> move by the exact same capped delta; <code>stake.balance &lt;= treasury.total_staked</code> is preserved.</td>
       </tr>
       <tr>
         <td>Over-vesting or reward factor regression</td>
-        <td><code>ore-stake-api</code></td>
-        <td><span class="badge b-proven">Proven (Kani)</span></td>
+        <td class="layer"><code>ore-stake-api</code></td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
         <td><code>vested_amount &lt;= initial_amount</code> always holds, same-timestamp re-vesting pays 0, and <code>treasury.rewards_factor</code> is monotonically non-decreasing.</td>
       </tr>
       <tr>
         <td>Distributing rewards with zero stake</td>
-        <td><code>ore-stake-api</code></td>
-        <td><span class="badge b-proven">Proven (Kani)</span></td>
+        <td class="layer"><code>ore-stake-api</code></td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
         <td><code>total_staked == 0</code> always returns <code>NoDeposits</code> with zero mutation to vesting or <code>treasury.rewards_factor</code>.</td>
       </tr>
       <tr>
         <td>Active schedule extension jump</td>
-        <td><code>ore-stake-api</code></td>
-        <td><span class="badge b-proven">Proven bound (Kani)</span></td>
+        <td class="layer"><code>ore-stake-api</code></td>
+        <td class="status"><span class="badge b-bound">Bound (hand-derived; Kani checks slack = 0 case)</span></td>
         <td><code>div_ceil</code> rounding can front-load at most 1 second of vesting (<code>(initial - 1) / ONE_HOUR</code>), never exceeding total distributed rewards.</td>
       </tr>
       <tr>
         <td>Wrong owner, missing signer, immutable account, wrong mint or token program</td>
-        <td><code>ore-stake-program</code></td>
-        <td><span class="badge b-tested">Tested (steel-fuzz)</span></td>
-        <td>Single-property mutators verify exact <code>InstructionError</code> codes plus mint, token-program, and ATA substitution tests across Deposit, Withdraw, Claim, Compound, Close, and Distribute.</td>
+        <td class="layer"><code>ore-stake-program</code></td>
+        <td class="status"><span class="badge b-tested">Tested (steel-fuzz)</span></td>
+        <td>Single-property mutators verify exact <code>InstructionError</code> codes plus mint and token-program substitution across Deposit, Withdraw, Claim, Compound, Close, and Distribute, and ATA substitution on Deposit, Withdraw, Claim, and Distribute.</td>
       </tr>
       <tr>
         <td>Non-canonical PDA, on-curve spoof, or zeroed discriminator</td>
-        <td><code>ore-stake-program</code></td>
-        <td><span class="badge b-tested">Tested (steel-fuzz)</span></td>
+        <td class="layer"><code>ore-stake-program</code></td>
+        <td class="status"><span class="badge b-tested">Tested (steel-fuzz)</span></td>
         <td>Tested against the compiled <code>.so</code> in LiteSVM: stake PDA spoofing fails <code>InvalidSeeds</code>; treasury/vesting address spoofing and zeroed discriminators fail <code>InvalidAccountData</code>.</td>
       </tr>
       <tr>
         <td>Cross-user custody theft (PDA or ATA swap)</td>
-        <td><code>ore-stake-program</code></td>
-        <td><span class="badge b-tested">Tested (steel-fuzz)</span></td>
+        <td class="layer"><code>ore-stake-program</code></td>
+        <td class="status"><span class="badge b-tested">Tested (steel-fuzz)</span></td>
         <td>Staker A passing Staker B's stake PDA fails <code>InvalidSeeds</code> on Deposit, Withdraw, Claim, and Close; swapping B's token account fails <code>InvalidAccountData</code>.</td>
       </tr>
       <tr>
         <td>Compound &amp; Close lifecycle abuse</td>
-        <td><code>ore-stake-program</code></td>
-        <td><span class="badge b-tested">Tested (steel-fuzz)</span></td>
+        <td class="layer"><code>ore-stake-program</code></td>
+        <td class="status"><span class="badge b-tested">Tested (steel-fuzz)</span></td>
         <td>Happy-path compounding, 3 fee/reserve/1-day guards, 0-reward no-op, Close refusal on non-zero balance/rewards, donated-token return, rent refund, and reopen.</td>
       </tr>
       <tr>
         <td>Empty-pool mid-vesting &amp; multi-step vault solvency</td>
-        <td><code>ore-stake-program</code></td>
-        <td><span class="badge b-fuzzed">Fuzzed (steel-fuzz)</span></td>
+        <td class="layer"><code>ore-stake-program</code></td>
+        <td class="status"><span class="badge b-fuzzed">Fuzzed (steel-fuzz)</span></td>
         <td>Confirms empty-pool vesting leaves unvested tokens unclaimable in vault surplus with no Overflow lockup; seeded sequences assert <code>rewards_factor</code> non-decreasing, <code>vested_amount &lt;= initial_amount</code>, <code>sum(balances) == total_staked</code>, stake ATA ≥ balance, and vault ≥ <code>sum(rewards + pending) + unvested</code> across pool-empty/refill and close/reopen cycles.</td>
       </tr>
       <tr>
         <td>Compiler / sBPF codegen &amp; SPL Token runtime</td>
-        <td>Solana runtime</td>
-        <td><span class="badge b-out">Outside Kani scope</span></td>
+        <td class="layer">Solana runtime</td>
+        <td class="status"><span class="badge b-out">Outside Kani scope</span></td>
         <td>Kani verifies Rust source in <code>api/</code>, not compiled <code>.so</code> bytecode or SPL Token internals; <code>steel-fuzz</code> exercises the compiled <code>.so</code> in LiteSVM.</td>
       </tr>
       <tr>
         <td>Unbounded N-staker symbolic sequences</td>
-        <td>Protocol-wide</td>
-        <td><span class="badge b-bound">Bounded / fuzzed</span></td>
+        <td class="layer">Protocol-wide</td>
+        <td class="status"><span class="badge b-bound">Bounded / fuzzed</span></td>
         <td>Kani checks two-staker solvency up to 64 base units due to SAT limits; multi-staker long sequences are covered by <code>steel-fuzz</code> seeded runs.</td>
       </tr>
     </tbody>
   </table>
 
-  <div class="page-break"></div>
   <h2><span class="num">06</span>Reproduce Locally &amp; Source Links</h2>
   <pre><span class="c"># 1. Run workspace unit tests + steel-fuzz suites (auto-builds fresh ore_stake.so)</span>
 cargo test --workspace --locked
