@@ -31,7 +31,7 @@ Harnesses live in `api/src/kani_proofs.rs`.
 | `NUMERIC_AMOUNT_MAX` | `256` | Solver-friendly subset for most `Numeric` / I80F48 paths (stake ops, rewards mono, restart amounts). Vest calls `from_fraction` whenever `total_staked > 0`, even for a 0 delta. (Fresh-schedule uses `VEST_AMOUNT_MAX` instead.) |
 | `SOLVENCY_AMOUNT_MAX` | `64` | Two-staker solvency domain (SAT/CBMC solver limit; property scales because fixed-point div/mul truncate and `to_u64` floors) |
 | `ONE_HOUR` | `3600` | Vesting period (seconds) |
-| `MIN_DISTRIBUTE_AMOUNT` | `ONE_ORE / 1000` (`100_000_000`) | Smallest Distribute that restarts the vesting window |
+| `MIN_DISTRIBUTE_AMOUNT` | `ONE_ORE / 1000` (`100_000_000`) | Smallest Distribute that restarts an active vesting window |
 
 ## Harnesses
 

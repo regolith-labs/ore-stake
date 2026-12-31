@@ -54,9 +54,7 @@ impl Vesting {
         // Vest any unvested ORE into the treasury.
         self.vest(clock, treasury)?;
 
-        let end = self.start_time.saturating_add(ONE_HOUR);
-        let active = clock.unix_timestamp < end && self.vested_amount < self.initial_amount;
-        if amount < MIN_DISTRIBUTE_AMOUNT && active {
+        if amount < MIN_DISTRIBUTE_AMOUNT && self.vested_amount < self.initial_amount {
             // Dust joins the current window so the clock cannot be pushed out.
             self.initial_amount += amount;
         } else {
@@ -457,11 +455,8 @@ mod tests {
                 v.distribute(1, &clock(now), &mut t).unwrap();
             }
         }
-        // Restart-on-dust paid about 63% of the lump in the first hour.
-        // Keeping the window pays the lump plus every dust unit by the original end.
         let dust_units = (ONE_HOUR - 1) as u64;
         assert_eq!(vested, lump + dust_units);
-        assert!(vested > lump * 9 / 10);
     }
 
     #[test]
