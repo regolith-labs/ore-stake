@@ -3,7 +3,7 @@
 mod common;
 
 use common::{assert_ix_error, check_invariants, warp_forward, Harness};
-use ore_stake_api::consts::ONE_HOUR;
+use ore_stake_api::consts::{MIN_DISTRIBUTE_AMOUNT, ONE_HOUR};
 use ore_stake_api::error::OreStakeError;
 use steel::Numeric;
 use steel_fuzz::solana_sdk::instruction::InstructionError;
@@ -77,8 +77,8 @@ fn distribute_twice_same_second_preserves_solvency() {
 }
 
 #[test]
-fn distribute_mid_hour_extend_preserves_invariants() {
-    let mut h = Harness::new(2, 1_000_000, 5_000_000);
+fn distribute_mid_hour_restart_preserves_invariants() {
+    let mut h = Harness::new(2, 1_000_000, MIN_DISTRIBUTE_AMOUNT * 2);
     let s0 = h.stakers[0].insecure_clone();
     let s1 = h.stakers[1].insecure_clone();
     let payer = h.env.payer().insecure_clone();
@@ -94,7 +94,7 @@ fn distribute_mid_hour_extend_preserves_invariants() {
     let mut rf = check_invariants(&h.env, &authorities, Numeric::ZERO).unwrap();
 
     h.exec_ok(
-        ore_stake_api::sdk::distribute(distributor.pubkey(), 36_000),
+        ore_stake_api::sdk::distribute(distributor.pubkey(), MIN_DISTRIBUTE_AMOUNT),
         &[&distributor],
     );
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
@@ -106,16 +106,52 @@ fn distribute_mid_hour_extend_preserves_invariants() {
     assert!(vested_mid > 0);
 
     h.exec_ok(
-        ore_stake_api::sdk::distribute(distributor.pubkey(), 36_000),
+        ore_stake_api::sdk::distribute(distributor.pubkey(), MIN_DISTRIBUTE_AMOUNT),
         &[&distributor],
     );
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
 
     let vesting = h.vesting();
-    assert_eq!(vesting.initial_amount, 72_000);
-    assert_eq!(vesting.vested_amount, vested_mid);
-    assert!(vesting.vested_amount < vesting.initial_amount);
+    assert_eq!(
+        vesting.initial_amount,
+        MIN_DISTRIBUTE_AMOUNT * 2 - vested_mid
+    );
+    assert_eq!(vesting.vested_amount, 0);
+    assert_eq!(vesting.start_time, h.env.clock().unix_timestamp);
     assert_eq!(rf, h.treasury().rewards_factor);
+}
+
+#[test]
+fn distribute_ore_liq_dust_succeeds() {
+    let mut h = Harness::new(1, 1_000_000, MIN_DISTRIBUTE_AMOUNT + 26);
+    let staker = h.stakers[0].insecure_clone();
+    let payer = h.env.payer().insecure_clone();
+    let distributor = h.distributor.insecure_clone();
+    let authorities = [staker.pubkey()];
+
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 200_000, 0, 0),
+        &[&staker],
+    );
+    let mut rf = check_invariants(&h.env, &authorities, Numeric::ZERO).unwrap();
+
+    h.exec_ok(
+        ore_stake_api::sdk::distribute(distributor.pubkey(), MIN_DISTRIBUTE_AMOUNT),
+        &[&distributor],
+    );
+    rf = check_invariants(&h.env, &authorities, rf).unwrap();
+    let start = h.vesting().start_time;
+    warp_forward(&mut h.env, ONE_HOUR / 2);
+
+    h.exec_ok(
+        ore_stake_api::sdk::distribute(distributor.pubkey(), 26),
+        &[&distributor],
+    );
+    check_invariants(&h.env, &authorities, rf).unwrap();
+    let vesting = h.vesting();
+    assert_eq!(vesting.initial_amount, MIN_DISTRIBUTE_AMOUNT + 26);
+    assert_eq!(vesting.start_time, start);
+    assert_eq!(h.treasury_tokens_balance(), MIN_DISTRIBUTE_AMOUNT + 26);
 }
 
 #[test]

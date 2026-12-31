@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <title>Formal Verification of ORE Stake Program</title>
   <meta name="author" content="Regolith Labs">
-  <meta name="description" content="How Regolith Labs split state math from Solana runtime checks in Steel, formally verified ore-stake-api with 13 Kani proofs, and published steel-fuzz to adversarially test compiled .so binaries.">
+  <meta name="description" content="How Regolith Labs split state math from Solana runtime checks in Steel, formally verified ore-stake-api with 14 Kani proofs, and published steel-fuzz to adversarially test compiled .so binaries.">
   <meta name="keywords" content="ORE, Regolith Labs, Steel, Kani, steel-fuzz, LiteSVM, Solana, Formal Verification, Fuzzing">
   <style>
     @font-face { font-family: Inter; src: url("fonts/Inter-Bold.ttf"); font-weight: 700; }
@@ -294,11 +294,11 @@
   </div>
   <hr class="rule">
   <h1>Formal Verification of ORE Stake Program</h1>
-  <p class="subtitle">How Regolith Labs split state math from Solana runtime checks in Steel, formally verified <code>ore-stake-api</code> with 13 Kani proofs, and published <code>steel-fuzz</code> to adversarially test compiled <code>.so</code> binaries.</p>
+  <p class="subtitle">How Regolith Labs split state math from Solana runtime checks in Steel, formally verified <code>ore-stake-api</code> with 14 Kani proofs, and published <code>steel-fuzz</code> to adversarially test compiled <code>.so</code> binaries.</p>
 
   <div class="stats">
-    <div class="stat"><div class="n">13</div><div class="l">Kani proofs verified</div><div class="s">0 failures in <code>ore-stake-api</code></div></div>
-    <div class="stat"><div class="n">67/67</div><div class="l">Tests passing on fresh <code>.so</code></div><div class="s">34 api, 33 LiteSVM across 6 suites</div></div>
+    <div class="stat"><div class="n">14</div><div class="l">Kani proofs verified</div><div class="s">0 failures in <code>ore-stake-api</code></div></div>
+    <div class="stat"><div class="n">75/75</div><div class="l">Tests passing on fresh <code>.so</code></div><div class="s">40 api, 35 LiteSVM across 6 suites</div></div>
     <div class="stat"><div class="n">v4.0.9</div><div class="l"><code>steel-fuzz</code> on crates.io</div><div class="s">Open-source LiteSVM harness</div></div>
     <div class="stat"><div class="n">0</div><div class="l">Breaking SDK changes</div><div class="s"><code>ore-stake-api</code> 0.3.0 intact</div></div>
   </div>
@@ -315,7 +315,7 @@
       <div class="flow">
         <div class="box"><div class="t">ore-stake-api</div><div class="d">Pure Rust state math:<br>Stake, Treasury, Vesting</div></div>
         <div class="conn left"><div class="head"></div><div class="line"></div><div class="lbl">Formally verifies</div><div class="line"></div></div>
-        <div class="box accent"><div class="t">Kani verifier</div><div class="d">13 #[cfg(kani)] proofs<br>Exhaustive CBMC check</div></div>
+        <div class="box accent"><div class="t">Kani verifier</div><div class="d">14 #[cfg(kani)] proofs<br>Exhaustive CBMC check</div></div>
       </div>
     </div>
     <div class="down"><div class="stem"></div><div class="lbl">Calls state math</div><div class="stem"></div></div>
@@ -323,7 +323,7 @@
       <div class="flow">
         <div class="box"><div class="t">ore-stake-program</div><div class="d">Steel account validation<br>+ SPL Token CPIs</div></div>
         <div class="conn left"><div class="head"></div><div class="line"></div><div class="lbl">Fuzz-tests .so</div><div class="line"></div></div>
-        <div class="box accent"><div class="t">steel-fuzz (LiteSVM)</div><div class="d">33 adversarial &amp; invariant<br>tests on .so</div></div>
+        <div class="box accent"><div class="t">steel-fuzz (LiteSVM)</div><div class="d">35 adversarial &amp; invariant<br>tests on .so</div></div>
       </div>
       <div class="tag below">LAYER 2 · COMPILED sBPF ADVERSARIAL &amp; INVARIANT FUZZING</div>
     </div>
@@ -333,7 +333,7 @@
 
   <div class="page-break"></div>
   <h2><span class="num">02</span>Kani Formal Verification on <code>ore-stake-api</code></h2>
-  <p>All 13 harnesses live behind <code>#[cfg(kani)]</code> in <code>api/src/kani_proofs.rs</code> with zero impact on production builds (<code>api/KANI.md</code> documents every harness and bound).</p>
+  <p>All 14 harnesses live behind <code>#[cfg(kani)]</code> in <code>api/src/kani_proofs.rs</code> with zero impact on production builds (<code>api/KANI.md</code> documents every harness and bound).</p>
   <table>
     <thead>
       <tr><th>HARNESS GROUP</th><th>DOMAIN BOUNDS</th><th>VERIFIED PROPERTY</th></tr>
@@ -350,9 +350,14 @@
         <td><code>total_staked == 0</code> returns <code>NoDeposits</code> with zero state change; expired schedules vest remainder then set <code>start_time = now</code>, <code>initial_amount = amount</code>, <code>vested_amount = 0</code>.</td>
       </tr>
       <tr>
-        <td>Vesting::distribute active extend bound</td>
-        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>. Under this bound <code>new_initial &lt; ONE_HOUR</code>, so front-load slack is 0. General bound derived by hand from <code>div_ceil</code>.</td>
-        <td><code>s &gt;= vested</code> and <code>s - vested &lt;= (initial - 1) / ONE_HOUR</code>.</td>
+        <td>Vesting::distribute active restart</td>
+        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>, <code>amount &gt;= MIN_DISTRIBUTE_AMOUNT</code>.</td>
+        <td>Credits <code>rewards_factor</code> with exactly <code>due - vested</code>; <code>paid + initial' = initial - vested + amount</code>, <code>vested = 0</code>, <code>start_time = now</code>; the new schedule pays 0 at <code>now</code> and <code>initial'</code> at <code>now + ONE_HOUR</code>.</td>
+      </tr>
+      <tr>
+        <td>Vesting::distribute dust keeps window</td>
+        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>, <code>amount &lt; MIN_DISTRIBUTE_AMOUNT</code>.</td>
+        <td>Credits <code>rewards_factor</code> with exactly <code>due - vested</code>; <code>initial' = initial + amount</code>, <code>vested = due</code>, <code>start_time</code> unchanged; the original end still pays <code>initial'</code>.</td>
       </tr>
       <tr>
         <td>Stake deposit, withdraw, claim &amp; update_rewards</td>
@@ -366,12 +371,7 @@
       </tr>
     </tbody>
   </table>
-  <p>When extending an active schedule at mainnet amounts (<code>new_initial &gt;= ONE_HOUR</code>), <code>div_ceil</code> can round <code>start_time</code> back by up to one second. An immediate vest at the same timestamp can therefore front-load a small amount bounded by:</p>
-  <div class="formula">
-    <div class="eq">s − vested ≤ <span class="frac"><span class="top">initial − 1</span><span class="bot">ONE_HOUR</span></span></div>
-    <div class="note">Upper bound on same-timestamp front-loading during active schedule extension (≤ 1 second of linear vesting)</div>
-  </div>
-  <p>Kani checks this inequality only where <code>new_initial &lt; ONE_HOUR</code> at <code>elapsed = ONE_HOUR / 2</code> (slack 0); the general bound follows from <code>div_ceil</code>: <code>new_elapsed·new_initial ≤ vested·ONE_HOUR + new_initial − 1</code>. Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed.</p>
+  <p>When a reward of at least <code>MIN_DISTRIBUTE_AMOUNT</code> arrives while a schedule is still vesting, Distribute pays out to <code>now</code>, then restarts: the unvested remainder plus the new amount vest linearly over the next hour. An immediate vest at the same timestamp therefore pays 0, and the full restarted amount is paid at <code>now + ONE_HOUR</code>. A smaller amount is added to the current total and keeps the original start and end, so dust cannot push the window out.</p>
 
   <h2><span class="num">03</span>Why Kani Instead of Lean 4</h2>
   <table>
@@ -407,7 +407,7 @@
     <li><strong>Open-source crate with non-disruptive pins:</strong> Published open-source on crates.io as <code>steel-fuzz</code> v4.0.9 (<code>regolith-labs/steel</code> #90 and #91), built on LiteSVM with Rust 1.83 compatibility and ~2.1.10 Solana pins so consumers are never downgraded.</li>
     <li><strong>Single-property adversarial mutators:</strong> Alter exactly one property of a live account at a time (wrong owner, non-canonical PDA, on-curve PDA, missing signer, immutable account, zeroed discriminator) and assert the exact <code>InstructionError</code>. Stake PDAs checked with <code>has_seeds</code> expect <code>InvalidSeeds</code> for address spoofing; treasury and vesting accounts checked with <code>has_address</code> expect <code>InvalidAccountData</code>. Missing-writable on accounts whose handlers skip <code>is_writable</code> is rejected by LiteSVM with <code>ReadonlyDataModified</code> or <code>ReadonlyLamportChange</code>; crates.io steel 4.0.9 <code>is_writable</code> returns <code>MissingRequiredSignature</code> rather than <code>Immutable</code>.</li>
     <li><strong>Deterministic seeded sequence fuzzing:</strong> Seeded <code>SequenceFuzzer</code> drives random multi-staker sequences across Deposit, Withdraw, Distribute, Claim, Compound, Close, and clock advances, replaying any failure deterministically from its seed. Five runs use 3 stakers: seed 42 / 40 steps, seed 7 / 32 steps, seed 99 / 48 steps, seed 123 / 64 steps, and seed 777 / 56 steps. After every step, <code>check_invariants</code> asserts that <code>rewards_factor</code> is non-decreasing, <code>vested_amount &lt;= initial_amount</code>, <code>sum(balances) == total_staked</code>, each stake ATA holds at least <code>stake.balance</code>, and the treasury vault covers <code>sum(rewards + pending) + unvested</code>.</li>
-    <li><strong>33 LiteSVM tests across 6 suites on fresh <code>.so</code> builds:</strong> In ore-stake (#7, #8, and #10), every <code>cargo test --workspace --locked</code> run auto-builds a fresh <code>.so</code> via <code>cargo build-sbf</code> (no stale binary fixture) and executes 33 LiteSVM tests across 6 suites (<code>adversarial</code> 12, <code>sequence</code> 6, <code>compound</code> 5, <code>distribute_edges</code> 4, <code>close</code> 3, <code>substitutions</code> 3) covering full Compound &amp; Close lifecycles, token/mint/program substitutions, Distribute edges, and tougher multi-staker sequences (pool-empty/refill, close/reopen, partial/ <code>0</code> / <code>u64::MAX</code> claims).</li>
+    <li><strong>35 LiteSVM tests across 6 suites on fresh <code>.so</code> builds:</strong> In ore-stake (#7, #8, and #10), every <code>cargo test --workspace --locked</code> run auto-builds a fresh <code>.so</code> via <code>cargo build-sbf</code> (no stale binary fixture) and executes 35 LiteSVM tests across 6 suites (<code>adversarial</code> 12, <code>sequence</code> 6, <code>compound</code> 6, <code>distribute_edges</code> 5, <code>close</code> 3, <code>substitutions</code> 3) covering full Compound &amp; Close lifecycles, token/mint/program substitutions, Distribute edges, and tougher multi-staker sequences (pool-empty/refill, close/reopen, partial/ <code>0</code> / <code>u64::MAX</code> claims).</li>
   </ul>
 
   <h2><span class="num">05</span>Bug Protection Matrix (Proven vs. Fuzz-Tested vs. Out of Scope)</h2>
@@ -441,10 +441,10 @@
         <td><code>total_staked == 0</code> always returns <code>NoDeposits</code> with zero mutation to vesting or <code>treasury.rewards_factor</code>.</td>
       </tr>
       <tr>
-        <td>Active schedule extension jump</td>
+        <td>Active schedule restart</td>
         <td class="layer"><code>ore-stake-api</code></td>
-        <td class="status"><span class="badge b-bound">Bound (hand-derived;<br>Kani checks slack = 0 case)</span></td>
-        <td><code>div_ceil</code> rounding can front-load at most 1 second of vesting (<code>(initial - 1) / ONE_HOUR</code>), never exceeding total distributed rewards.</td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
+        <td>Distribute of at least <code>MIN_DISTRIBUTE_AMOUNT</code> into an unfinished hour sets <code>initial</code> to the unvested remainder plus the new amount, <code>vested = 0</code>, and <code>start_time = now</code>. A smaller amount keeps the original window and adds to <code>initial</code>.</td>
       </tr>
       <tr>
         <td>Wrong owner, missing signer, immutable account, wrong mint or token program</td>
@@ -495,7 +495,7 @@
   <pre><span class="c"># 1. Run workspace unit tests + steel-fuzz suites (auto-builds fresh ore_stake.so)</span>
 cargo test --workspace --locked
 
-<span class="c"># 2. Run all 13 Kani formal verification proof harnesses on ore-stake-api</span>
+<span class="c"># 2. Run all 14 Kani formal verification proof harnesses on ore-stake-api</span>
 cargo install --locked kani-verifier
 cargo kani setup
 cargo kani -p ore-stake-api</pre>

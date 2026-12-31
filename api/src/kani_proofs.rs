@@ -2,7 +2,7 @@
 //!
 //! Compiled only under `cfg(kani)` (`cargo kani -p ore-stake-api`). See `api/KANI.md`.
 
-use crate::consts::ONE_HOUR;
+use crate::consts::{MIN_DISTRIBUTE_AMOUNT, ONE_HOUR};
 use crate::error::OreStakeError;
 use crate::state::{Stake, Treasury, Vesting};
 use ore_mint_api::consts::MAX_SUPPLY;
@@ -13,7 +13,7 @@ use spl_token::state::{Account as SplTokenAccount, AccountState};
 use steel::*;
 
 /// Solver-friendly upper bound for most paths that flow through `Numeric` / I80F48
-/// (stake deposit/withdraw/claim, rewards mono, extend amounts, etc.).
+/// (stake deposit/withdraw/claim, rewards mono, restart amounts, etc.).
 /// Note: `Vesting::vest` calls `Numeric::from_fraction` whenever `total_staked > 0`,
 /// even if the vested delta is 0 — so deposit-bearing vest/distribute paths pay
 /// this I80F48 cost. Keep small so CBMC finishes cleanly.
@@ -288,8 +288,8 @@ fn proof_distribute_no_deposits_unchanged() {
 /// Fresh schedule when prior schedule is complete after the inner vest.
 ///
 /// Covers both already-complete schedules and expired schedules that still had
-/// unvested remainder (inner `vest` pays the remainder, then the fresh branch
-/// starts a new schedule).
+/// unvested remainder (inner `vest` pays the remainder, then the new amount
+/// starts a fresh hour).
 ///
 /// Assumes:
 /// - `vested_amount <= initial_amount <= VEST_AMOUNT_MAX`
@@ -322,55 +322,91 @@ fn proof_distribute_fresh_schedule() {
     assert!(v.vested_amount == 0);
 }
 
-/// Extending an active mid-schedule preserves conservation and the general
-/// continuity bound at `now`.
+/// Distributing at least `MIN_DISTRIBUTE_AMOUNT` into an active mid-schedule
+/// pays what is due at `now`, then restarts the unvested remainder plus the
+/// new amount over a fresh hour.
 ///
 /// Uses a fixed mid-point `elapsed = ONE_HOUR / 2` so CBMC is not asked to
 /// quantify over every second in the hour (still symbolic in amounts).
-/// Amounts stay within `NUMERIC_AMOUNT_MAX` for solver time; under that bound
-/// `new_initial < ONE_HOUR` so the front-load slack is 0 and the inequality
-/// specializes to equality. The asserted form is the general mainnet bound.
 ///
 /// Assumes:
 /// - `start_time == ONE_HOUR`, `now == start + ONE_HOUR/2`
-/// - `vested == floor(initial / 2) < initial <= NUMERIC_AMOUNT_MAX`
-/// - `amount > 0`, `initial + amount` does not overflow `NUMERIC_AMOUNT_MAX`
+/// - `vested <= floor(initial / 2)`, `initial <= NUMERIC_AMOUNT_MAX`
+/// - `amount >= MIN_DISTRIBUTE_AMOUNT`, `amount <= MIN_DISTRIBUTE_AMOUNT + NUMERIC_AMOUNT_MAX`
 /// - `1 <= total_staked <= NUMERIC_AMOUNT_MAX`
 #[kani::proof]
-fn proof_distribute_extend_invariants() {
+fn proof_distribute_restart_invariants() {
     let initial_amount: u64 = kani::any();
+    let vested_amount: u64 = kani::any();
     let amount: u64 = kani::any();
     let total_staked: u64 = kani::any();
 
-    kani::assume(initial_amount > 1);
     kani::assume(initial_amount <= NUMERIC_AMOUNT_MAX);
-    kani::assume(amount > 0);
-    kani::assume(amount <= NUMERIC_AMOUNT_MAX - initial_amount);
+    kani::assume(amount >= MIN_DISTRIBUTE_AMOUNT);
+    kani::assume(amount <= MIN_DISTRIBUTE_AMOUNT + NUMERIC_AMOUNT_MAX);
     kani::assume(total_staked > 0);
     kani::assume(total_staked <= NUMERIC_AMOUNT_MAX);
 
     let elapsed: i64 = ONE_HOUR / 2;
     let start_time: i64 = ONE_HOUR;
     let now = start_time + elapsed;
-    let vested_amount = ((initial_amount as u128 * elapsed as u128) / ONE_HOUR as u128) as u64;
-    kani::assume(vested_amount < initial_amount);
+    let due = ((initial_amount as u128 * elapsed as u128) / ONE_HOUR as u128) as u64;
+    kani::assume(vested_amount <= due);
 
     let mut v = vesting(initial_amount, vested_amount, start_time);
     let mut t = treasury(total_staked);
 
     v.distribute(amount, &clock(now), &mut t).unwrap();
 
-    assert!(v.vested_amount <= v.initial_amount);
-    assert!(v.initial_amount == initial_amount + amount);
-    assert!(v.vested_amount == vested_amount);
+    let paid = due - vested_amount;
+    assert!(t.rewards_factor == Numeric::from_fraction(paid, total_staked));
+    assert!(paid + v.initial_amount == initial_amount - vested_amount + amount);
+    assert!(v.vested_amount == 0);
+    assert!(v.start_time == now);
+    assert!(schedule_vested_at(&v, now) == 0);
+    assert!(schedule_vested_at(&v, now + ONE_HOUR) == v.initial_amount);
+}
 
-    // Continuity at `now` after `div_ceil` rewind: schedule may front-load by at
-    // most one second of the new total (`(new_initial - 1) / ONE_HOUR`), and
-    // never falls below the preserved vested amount. Follow-up vest therefore
-    // never pays more than that front-load bound (and never more than distributed).
-    let s = schedule_vested_at(&v, now);
-    assert!(s >= v.vested_amount);
-    assert!(s - v.vested_amount <= (v.initial_amount - 1) / (ONE_HOUR as u64));
+/// Dust below `MIN_DISTRIBUTE_AMOUNT` on an active schedule pays what is due,
+/// adds the dust to the vesting total, and leaves start and end unchanged.
+///
+/// Assumes:
+/// - `start_time == ONE_HOUR`, `now == start + ONE_HOUR/2`
+/// - `vested <= floor(initial / 2)`, `1 <= initial <= NUMERIC_AMOUNT_MAX`
+/// - `amount < MIN_DISTRIBUTE_AMOUNT`
+/// - `1 <= total_staked <= NUMERIC_AMOUNT_MAX`
+#[kani::proof]
+fn proof_distribute_dust_keeps_window() {
+    let initial_amount: u64 = kani::any();
+    let vested_amount: u64 = kani::any();
+    let amount: u64 = kani::any();
+    let total_staked: u64 = kani::any();
+
+    kani::assume(initial_amount > 0);
+    kani::assume(initial_amount <= NUMERIC_AMOUNT_MAX);
+    kani::assume(amount < MIN_DISTRIBUTE_AMOUNT);
+    kani::assume(total_staked > 0);
+    kani::assume(total_staked <= NUMERIC_AMOUNT_MAX);
+
+    let elapsed: i64 = ONE_HOUR / 2;
+    let start_time: i64 = ONE_HOUR;
+    let now = start_time + elapsed;
+    let due = ((initial_amount as u128 * elapsed as u128) / ONE_HOUR as u128) as u64;
+    kani::assume(vested_amount <= due);
+    kani::assume(due < initial_amount);
+
+    let mut v = vesting(initial_amount, vested_amount, start_time);
+    let mut t = treasury(total_staked);
+
+    v.distribute(amount, &clock(now), &mut t).unwrap();
+
+    let paid = due - vested_amount;
+    assert!(t.rewards_factor == Numeric::from_fraction(paid, total_staked));
+    assert!(v.initial_amount == initial_amount + amount);
+    assert!(v.vested_amount == due);
+    assert!(v.start_time == start_time);
+    assert!(paid + (v.initial_amount - v.vested_amount) == initial_amount - vested_amount + amount);
+    assert!(schedule_vested_at(&v, start_time + ONE_HOUR) == v.initial_amount);
 }
 
 // ---------------------------------------------------------------------------
