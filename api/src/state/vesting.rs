@@ -54,7 +54,7 @@ impl Vesting {
         // Vest any unvested ORE into the treasury.
         self.vest(clock, treasury)?;
 
-        // Restart the schedule: the unvested remainder and the new amount vest over the next hour.
+        // Restart rather than rewind, so a new amount never speeds up ORE already vesting.
         self.initial_amount = self.initial_amount - self.vested_amount + amount;
         self.vested_amount = 0;
         self.start_time = clock.unix_timestamp;
@@ -371,6 +371,33 @@ mod tests {
             }
             v.distribute(amount, &clock(now), &mut t).unwrap();
         }
+    }
+
+    #[test]
+    fn test_distribute_dust_never_speeds_vesting() {
+        let mut plain = vesting(3_600_000, 0);
+        let mut dusted = plain;
+        let mut t_plain = treasury(100);
+        let mut t_dust = treasury(100);
+
+        dusted.distribute(1, &clock(1), &mut t_dust).unwrap();
+        let paid_plain = plain.vest(&clock(2), &mut t_plain).unwrap();
+        let paid_dust = dusted.vest(&clock(2), &mut t_dust).unwrap();
+        assert!(paid_dust <= paid_plain);
+
+        let lump = 3_600_000u64;
+        let mut v = vesting(0, 0);
+        let mut t = treasury(100);
+        v.distribute(lump, &clock(0), &mut t).unwrap();
+        let mut vested = 0u64;
+        for now in 1..=ONE_HOUR {
+            vested += v.vest(&clock(now), &mut t).unwrap();
+            if now < ONE_HOUR {
+                v.distribute(1, &clock(now), &mut t).unwrap();
+            }
+        }
+        let min_vested = ((lump as f64) * (1.0 - 1.0 / std::f64::consts::E)) as u64 - 3_600;
+        assert!(vested >= min_vested, "vested {vested} min {min_vested}");
     }
 
     #[test]

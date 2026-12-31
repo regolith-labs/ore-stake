@@ -322,24 +322,24 @@ fn proof_distribute_fresh_schedule() {
     assert!(v.vested_amount == 0);
 }
 
-/// Distributing into an active mid-schedule restarts the unvested remainder
-/// plus the new amount over a fresh hour from `now`, conserving the total.
+/// Distributing into an active mid-schedule pays what is due at `now`, then
+/// restarts the unvested remainder plus the new amount over a fresh hour.
 ///
 /// Uses a fixed mid-point `elapsed = ONE_HOUR / 2` so CBMC is not asked to
 /// quantify over every second in the hour (still symbolic in amounts).
 ///
 /// Assumes:
 /// - `start_time == ONE_HOUR`, `now == start + ONE_HOUR/2`
-/// - `vested == floor(initial / 2) < initial <= NUMERIC_AMOUNT_MAX`
+/// - `vested <= floor(initial / 2)`, `initial <= NUMERIC_AMOUNT_MAX`
 /// - `amount > 0`, `initial + amount` does not overflow `NUMERIC_AMOUNT_MAX`
 /// - `1 <= total_staked <= NUMERIC_AMOUNT_MAX`
 #[kani::proof]
 fn proof_distribute_restart_invariants() {
     let initial_amount: u64 = kani::any();
+    let vested_amount: u64 = kani::any();
     let amount: u64 = kani::any();
     let total_staked: u64 = kani::any();
 
-    kani::assume(initial_amount > 1);
     kani::assume(initial_amount <= NUMERIC_AMOUNT_MAX);
     kani::assume(amount > 0);
     kani::assume(amount <= NUMERIC_AMOUNT_MAX - initial_amount);
@@ -349,15 +349,17 @@ fn proof_distribute_restart_invariants() {
     let elapsed: i64 = ONE_HOUR / 2;
     let start_time: i64 = ONE_HOUR;
     let now = start_time + elapsed;
-    let vested_amount = ((initial_amount as u128 * elapsed as u128) / ONE_HOUR as u128) as u64;
-    kani::assume(vested_amount < initial_amount);
+    let due = ((initial_amount as u128 * elapsed as u128) / ONE_HOUR as u128) as u64;
+    kani::assume(vested_amount <= due);
 
     let mut v = vesting(initial_amount, vested_amount, start_time);
     let mut t = treasury(total_staked);
 
     v.distribute(amount, &clock(now), &mut t).unwrap();
 
-    assert!(v.initial_amount == initial_amount - vested_amount + amount);
+    let paid = due - vested_amount;
+    assert!(t.rewards_factor == Numeric::from_fraction(paid, total_staked));
+    assert!(paid + v.initial_amount == initial_amount - vested_amount + amount);
     assert!(v.vested_amount == 0);
     assert!(v.start_time == now);
     assert!(schedule_vested_at(&v, now) == 0);

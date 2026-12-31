@@ -45,7 +45,7 @@ Harnesses live in `api/src/kani_proofs.rs`.
 | `proof_vest_idempotent_same_timestamp` | Second `vest` at the same `now` returns `0` | well-formed + consistent (`<= VEST_AMOUNT_MAX`); starts `vested == 0`; `total_staked == 0` |
 | `proof_distribute_no_deposits_unchanged` | `total_staked == 0` ⇒ `Err(NoDeposits)` and vesting/treasury (incl. `rewards_factor`) unchanged | unrestricted vesting + amount; factor via `from_u64` in `0..=NUMERIC_AMOUNT_MAX` |
 | `proof_distribute_fresh_schedule` | After inner vest completes the hour ⇒ `start_time = now`, `initial = amount`, `vested = 0` | `vested <= initial <= VEST_AMOUNT_MAX`; `ONE_HOUR <= now <= i64::MAX / 2`; `amount, total_staked <= VEST_AMOUNT_MAX`; `total_staked > 0` |
-| `proof_distribute_restart_invariants` | Active distribute ⇒ `initial = initial - vested + amount`, `vested = 0`, `start_time = now`; schedule pays `0` at `now` and `initial` at `now + ONE_HOUR` | fixed mid-point `elapsed = ONE_HOUR/2`; amounts/`total_staked` within `NUMERIC_AMOUNT_MAX` |
+| `proof_distribute_restart_invariants` | Active distribute credits `rewards_factor` with exactly `due - vested`, then `paid + initial' == initial - vested + amount`, `vested = 0`, `start_time = now`; schedule pays `0` at `now` and `initial'` at `now + ONE_HOUR` | fixed mid-point `elapsed = ONE_HOUR/2`; symbolic `vested <= due`; amounts/`total_staked` within `NUMERIC_AMOUNT_MAX` |
 
 ### Stake
 
@@ -61,9 +61,9 @@ Harnesses live in `api/src/kani_proofs.rs`.
 
 - **Broken vesting schedule:** if `schedule_vested_at(now) < vested_amount`, `vest` returns `Err(Overflow)` and leaves state unchanged. Harnesses that unwrap `vest` assume schedule consistency (or `vested == 0`) so that path is out of scope for the Ok-path properties.
 - **`now == start_time` with `vested_amount > 0`:** production early-returns only for `now < start_time`. Equality falls into the linear product (0) and then `checked_sub`, which would error — but that state is unreachable under normal schedule construction: every distribute starts the schedule at `now` with `vested = 0`.
+- **Dust Distribute:** anyone can Distribute 1 base unit to restart the hour. A restart never raises the vesting rate (it becomes `unvested / ONE_HOUR`), but it defers ORE: under continuous restarts about 63% (`1 - 1/e`) of the unvested balance still vests per hour. The economic effect of that deferral depends on how often real rewards arrive and is out of scope for these harnesses.
 
 ## Notes
 
-- Layouts and `0.3.0` signatures are unchanged. `Vesting::distribute` now restarts the unvested remainder plus the new amount over the next hour.
 - The two-staker solvency `<= 64` bound is a SAT/CBMC solver limit; the property scales because fixed-point div/mul truncate and `Numeric::to_u64` floors (no rounding up).
 - If a harness fails, treat it as a real counterexample candidate: do not weaken assumes to hide it—document the failing inputs in the PR.
