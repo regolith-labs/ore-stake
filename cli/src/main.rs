@@ -10,7 +10,6 @@ use solana_client::{
 use solana_sdk::program_pack::Pack;
 use solana_sdk::{
     account::Account,
-    commitment_config::CommitmentConfig,
     compute_budget::ComputeBudgetInstruction,
     pubkey::Pubkey,
     signature::{read_keypair_file, Signer},
@@ -26,10 +25,7 @@ async fn main() {
         read_keypair_file(&std::env::var("KEYPAIR").expect("Missing KEYPAIR env var")).unwrap();
 
     // Build transaction
-    let rpc = RpcClient::new_with_commitment(
-        std::env::var("RPC").expect("Missing RPC env var"),
-        CommitmentConfig::finalized(),
-    );
+    let rpc = RpcClient::new(std::env::var("RPC").expect("Missing RPC env var"));
     match std::env::var("COMMAND")
         .expect("Missing COMMAND env var")
         .as_str()
@@ -177,7 +173,7 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         })
         .collect();
 
-    // Batch fetch all ATAs in chunks of 100, aggregating results into a single Vec.
+    // getMultipleAccounts accepts at most 100 keys.
     let mut ata_accounts = Vec::with_capacity(ata_addresses.len());
     for chunk in ata_addresses.chunks(100) {
         let chunk_accounts = rpc.get_multiple_accounts(chunk).await?;
@@ -206,10 +202,7 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         // Check stake token ATA has sufficient funds and correct authority.
         let (ata_balance, ata_authority) = match &ata_accounts[i] {
             Some(account) => match spl_token::state::Account::unpack(&account.data) {
-                Ok(token_account) => (
-                    token_account.amount,
-                    token_account.owner, // This is the owner field, but authority is the delegate/owner for ATA
-                ),
+                Ok(token_account) => (token_account.amount, token_account.owner),
                 Err(_) => (0, Pubkey::default()),
             },
             None => (0, Pubkey::default()),
@@ -222,19 +215,12 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         );
         let expected_owner = stake_address;
         if ata_authority != expected_owner {
-            println!(
-                "  WARNING: Token account at {} has incorrect owner: {}, expected: {}",
-                stake_ata_pda, ata_authority, expected_owner
-            );
             owner_failures.push((stake_ata_pda, ata_authority, expected_owner));
         }
 
         if ata_balance < stake.balance {
             deposit_failures.push((stake_address, stake.balance, ata_balance));
         }
-
-        // assert!(ata_balance >= stake.balance);
-        // assert!(ata_authority == expected_owner);
     }
 
     // Fetch treasury token balance.
