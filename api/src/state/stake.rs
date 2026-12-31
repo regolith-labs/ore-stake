@@ -109,7 +109,9 @@ impl Stake {
             let accumulated_rewards = treasury.rewards_factor - self.rewards_factor;
             let personal_rewards = accumulated_rewards * Numeric::from_u64(self.balance);
             self.rewards += personal_rewards.to_u64();
-            self.lifetime_rewards += personal_rewards.to_u64();
+            self.lifetime_rewards = self
+                .lifetime_rewards
+                .saturating_add(personal_rewards.to_u64());
         }
 
         // Update this stake account's last seen rewards factor.
@@ -268,6 +270,21 @@ mod tests {
 
         assert_eq!(v.vested_amount, 1800);
         assert_eq!(s.rewards, 1800); // 100% of pool
+    }
+
+    #[test]
+    fn test_update_rewards_lifetime_rewards_saturates() {
+        let mut t = treasury(100);
+        let mut v = vesting_done();
+        let mut s = new_stake(100);
+        s.lifetime_rewards = u64::MAX - 10;
+
+        t.rewards_factor = Numeric::from_fraction(100, 100);
+
+        s.update_rewards(&clock(100), &mut t, &mut v).unwrap();
+
+        assert_eq!(s.rewards, 100);
+        assert_eq!(s.lifetime_rewards, u64::MAX);
     }
 
     // -------------------------------------------------------
