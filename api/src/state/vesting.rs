@@ -54,21 +54,10 @@ impl Vesting {
         // Vest any unvested ORE into the treasury.
         self.vest(clock, treasury)?;
 
-        // Update vesting schedule.
-        if self.vested_amount >= self.initial_amount {
-            // Previous schedule complete — start fresh.
-            self.initial_amount = amount;
-            self.vested_amount = 0;
-            self.start_time = clock.unix_timestamp;
-        } else {
-            // Adjust start_time to preserve vested_amount invariant under new total.
-            let new_initial = self.initial_amount + amount;
-            let new_elapsed = (self.vested_amount as u128)
-                .saturating_mul(ONE_HOUR as u128)
-                .div_ceil(new_initial as u128) as i64;
-            self.start_time = clock.unix_timestamp - new_elapsed;
-            self.initial_amount = new_initial;
-        }
+        // Restart the schedule: the unvested remainder and the new amount vest over the next hour.
+        self.initial_amount = self.initial_amount - self.vested_amount + amount;
+        self.vested_amount = 0;
+        self.start_time = clock.unix_timestamp;
         Ok(())
     }
 }
@@ -318,7 +307,7 @@ mod tests {
         assert_eq!(v.start_time, 10_000);
 
         // Expired schedule that still had unvested tokens: vest pays the remainder,
-        // then the fresh branch starts a new schedule.
+        // then the new amount starts a fresh hour.
         let mut v = Vesting {
             initial_amount: 3600,
             vested_amount: 900,
@@ -335,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn test_distribute_extends_active_schedule() {
+    fn test_distribute_restarts_active_schedule() {
         let mut v = Vesting {
             initial_amount: 3600,
             vested_amount: 1800,
@@ -345,12 +334,11 @@ mod tests {
         let now = ONE_HOUR / 2;
 
         v.distribute(3600, &clock(now), &mut t).unwrap();
-        assert_eq!(v.initial_amount, 7200);
-        assert_eq!(v.vested_amount, 1800);
-        // start_time rewound so the linear product still equals vested_amount.
-        assert_eq!(v.start_time, 900);
+        assert_eq!(v.initial_amount, 5400);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, now);
 
-        // Mid-schedule: vest pays out first, then the schedule is extended.
+        // Mid-schedule: vest pays out first, then the remainder restarts with the new amount.
         let mut v = Vesting {
             initial_amount: 3600,
             vested_amount: 0,
@@ -360,10 +348,29 @@ mod tests {
         let now = ONE_HOUR / 2;
 
         v.distribute(3600, &clock(now), &mut t).unwrap();
-        assert_eq!(v.initial_amount, 7200);
-        assert_eq!(v.vested_amount, 1800);
+        assert_eq!(v.initial_amount, 5400);
+        assert_eq!(v.vested_amount, 0);
         assert_eq!(t.rewards_factor, Numeric::from_fraction(1800, 100));
-        assert_eq!(v.start_time, 900);
+        assert_eq!(v.start_time, now);
+    }
+
+    #[test]
+    fn test_distribute_steady_inflow_vests_at_inflow_rate() {
+        let mut v = vesting(0, 0);
+        let mut t = treasury(100);
+        let amount = 3_600_000;
+        let period = ONE_HOUR / 12;
+        for i in 0..96 {
+            let now = i * period;
+            let paid = v.vest(&clock(now), &mut t).unwrap();
+            if now >= 4 * ONE_HOUR {
+                assert!(
+                    paid > amount * 9 / 10 && paid < amount * 11 / 10,
+                    "paid {paid}"
+                );
+            }
+            v.distribute(amount, &clock(now), &mut t).unwrap();
+        }
     }
 
     #[test]

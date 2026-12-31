@@ -77,7 +77,7 @@ fn distribute_twice_same_second_preserves_solvency() {
 }
 
 #[test]
-fn distribute_mid_hour_extend_preserves_invariants() {
+fn distribute_mid_hour_restart_preserves_invariants() {
     let mut h = Harness::new(2, 1_000_000, 5_000_000);
     let s0 = h.stakers[0].insecure_clone();
     let s1 = h.stakers[1].insecure_clone();
@@ -112,9 +112,9 @@ fn distribute_mid_hour_extend_preserves_invariants() {
     rf = check_invariants(&h.env, &authorities, rf).unwrap();
 
     let vesting = h.vesting();
-    assert_eq!(vesting.initial_amount, 72_000);
-    assert_eq!(vesting.vested_amount, vested_mid);
-    assert!(vesting.vested_amount < vesting.initial_amount);
+    assert_eq!(vesting.initial_amount, 72_000 - vested_mid);
+    assert_eq!(vesting.vested_amount, 0);
+    assert_eq!(vesting.start_time, h.env.clock().unix_timestamp);
     assert_eq!(rf, h.treasury().rewards_factor);
 }
 

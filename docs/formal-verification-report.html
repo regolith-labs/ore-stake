@@ -350,9 +350,9 @@
         <td><code>total_staked == 0</code> returns <code>NoDeposits</code> with zero state change; expired schedules vest remainder then set <code>start_time = now</code>, <code>initial_amount = amount</code>, <code>vested_amount = 0</code>.</td>
       </tr>
       <tr>
-        <td>Vesting::distribute active extend bound</td>
-        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>. Under this bound <code>new_initial &lt; ONE_HOUR</code>, so front-load slack is 0. General bound derived by hand from <code>div_ceil</code>.</td>
-        <td><code>s &gt;= vested</code> and <code>s - vested &lt;= (initial - 1) / ONE_HOUR</code>.</td>
+        <td>Vesting::distribute active restart</td>
+        <td><code>NUMERIC_AMOUNT_MAX</code> (256), fixed <code>elapsed = ONE_HOUR / 2</code>.</td>
+        <td><code>initial = initial - vested + amount</code>, <code>vested = 0</code>, <code>start_time = now</code>; the new schedule pays 0 at <code>now</code> and <code>initial</code> at <code>now + ONE_HOUR</code>.</td>
       </tr>
       <tr>
         <td>Stake deposit, withdraw, claim &amp; update_rewards</td>
@@ -366,12 +366,7 @@
       </tr>
     </tbody>
   </table>
-  <p>When extending an active schedule at mainnet amounts (<code>new_initial &gt;= ONE_HOUR</code>), <code>div_ceil</code> can round <code>start_time</code> back by up to one second. An immediate vest at the same timestamp can therefore front-load a small amount bounded by:</p>
-  <div class="formula">
-    <div class="eq">s − vested ≤ <span class="frac"><span class="top">initial − 1</span><span class="bot">ONE_HOUR</span></span></div>
-    <div class="note">Upper bound on same-timestamp front-loading during active schedule extension (≤ 1 second of linear vesting)</div>
-  </div>
-  <p>Kani checks this inequality only where <code>new_initial &lt; ONE_HOUR</code> at <code>elapsed = ONE_HOUR / 2</code> (slack 0); the general bound follows from <code>div_ceil</code>: <code>new_elapsed·new_initial ≤ vested·ONE_HOUR + new_initial − 1</code>. Because vest still caps payouts at <code>initial_amount</code>, this only shifts up to one second of the schedule forward and can never pay out more tokens than were distributed.</p>
+  <p>When a reward arrives while a schedule is still vesting, Distribute pays out to <code>now</code>, then restarts: the unvested remainder plus the new amount vest linearly over the next hour. An immediate vest at the same timestamp therefore pays 0, and the full restarted amount is paid at <code>now + ONE_HOUR</code>.</p>
 
   <h2><span class="num">03</span>Why Kani Instead of Lean 4</h2>
   <table>
@@ -441,10 +436,10 @@
         <td><code>total_staked == 0</code> always returns <code>NoDeposits</code> with zero mutation to vesting or <code>treasury.rewards_factor</code>.</td>
       </tr>
       <tr>
-        <td>Active schedule extension jump</td>
+        <td>Active schedule restart</td>
         <td class="layer"><code>ore-stake-api</code></td>
-        <td class="status"><span class="badge b-bound">Bound (hand-derived;<br>Kani checks slack = 0 case)</span></td>
-        <td><code>div_ceil</code> rounding can front-load at most 1 second of vesting (<code>(initial - 1) / ONE_HOUR</code>), never exceeding total distributed rewards.</td>
+        <td class="status"><span class="badge b-proven">Proven (Kani)</span></td>
+        <td>Distribute into an unfinished hour sets <code>initial</code> to the unvested remainder plus the new amount, <code>vested = 0</code>, and <code>start_time = now</code>, so the next hour pays that total linearly.</td>
       </tr>
       <tr>
         <td>Wrong owner, missing signer, immutable account, wrong mint or token program</td>
