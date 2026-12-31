@@ -307,8 +307,7 @@ fn compound_adversarial_account_validation() {
     let payer = h.env.payer().insecure_clone();
     let compounder = common::fund_keypair(&mut h.env);
 
-    let deposit =
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 10_000, 50_000);
+    let deposit = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 1, 0);
     assert!(h.env.execute_instruction(deposit, &[&staker]).is_ok());
 
     let distributor = h.distributor.insecure_clone();

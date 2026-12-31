@@ -152,6 +152,8 @@
             },
             "docs": [
                 "Deposits ORE into a staking account.",
+                "allowPermissionlessCompound: 0 disables Compound; nonzero lets anyone call Compound.",
+                "legacyCompoundFeeDeposit is ignored and collects no lamports.",
                 "Stake PDA seeds: [\"stake\", signer].",
                 "Vesting PDA seeds: [\"vesting\"]."
             ],
@@ -228,11 +230,11 @@
                     "type": "u64"
                 },
                 {
-                    "name": "compoundFee",
+                    "name": "allowPermissionlessCompound",
                     "type": "u64"
                 },
                 {
-                    "name": "compoundFeeDeposit",
+                    "name": "legacyCompoundFeeDeposit",
                     "type": "u64"
                 }
             ]
@@ -406,7 +408,7 @@
             },
             "docs": [
                 "Compounds accrued staking rewards back into the stake deposit.",
-                "Can be called by anyone (bot-driven). Pays compound fee from the stake account's reserve.",
+                "Can be called by anyone when allow_permissionless_compound is nonzero. Transfers no lamports to the caller.",
                 "Stake PDA seeds: [\"stake\", authority].",
                 "Treasury PDA seeds: [\"treasury\"].",
                 "Vesting PDA seeds: [\"vesting\"]."
@@ -556,11 +558,11 @@
                         "type": "u64"
                     },
                     {
-                        "name": "compound_fee",
+                        "name": "allow_permissionless_compound",
                         "type": "u64"
                     },
                     {
-                        "name": "compound_fee_reserve",
+                        "name": "legacy_compound_fee_reserve",
                         "type": "u64"
                     },
                     {

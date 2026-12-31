@@ -65,6 +65,5 @@ Harnesses live in `api/src/kani_proofs.rs`.
 
 ## Notes
 
-- Production math, layouts, and `0.3.0` signatures are unchanged.
 - The two-staker solvency `<= 64` bound is a SAT/CBMC solver limit; the property scales because fixed-point div/mul truncate and `Numeric::to_u64` floors (no rounding up).
 - If a harness fails, treat it as a real counterexample candidate: do not weaken assumes to hide it—document the failing inputs in the PR.

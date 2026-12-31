@@ -60,8 +60,8 @@ fn stake(balance: u64) -> Stake {
     Stake {
         authority: Pubkey::default(),
         balance,
-        compound_fee: 0,
-        compound_fee_reserve: 0,
+        allow_permissionless_compound: 0,
+        legacy_compound_fee_reserve: 0,
         last_claim_at: 0,
         last_deposit_at: 0,
         last_withdraw_at: 0,

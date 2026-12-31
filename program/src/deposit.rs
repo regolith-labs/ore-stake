@@ -7,8 +7,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
     // Parse data.
     let args = Deposit::try_from_bytes(data)?;
     let amount = u64::from_le_bytes(args.amount);
-    let compound_fee = u64::from_le_bytes(args.compound_fee);
-    let compound_fee_deposit = u64::from_le_bytes(args.compound_fee_deposit);
+    let allow_permissionless_compound = u64::from_le_bytes(args.allow_permissionless_compound);
 
     // Load accounts.
     let clock = Clock::get()?;
@@ -49,7 +48,6 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
         let stake = stake_info.as_account_mut::<Stake>(&ore_stake_api::ID)?;
         stake.authority = *signer_info.key;
         stake.balance = 0;
-        stake.compound_fee_reserve = 0;
         stake.last_claim_at = clock.unix_timestamp;
         stake.last_deposit_at = clock.unix_timestamp;
         stake.last_withdraw_at = clock.unix_timestamp;
@@ -90,10 +88,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
         amount,
     )?;
 
-    // Transfer SOL to the stake account for compound fee.
-    stake.compound_fee = compound_fee;
-    stake.compound_fee_reserve += compound_fee_deposit;
-    stake_info.collect(compound_fee_deposit, &payer_info)?;
+    stake.allow_permissionless_compound = allow_permissionless_compound;
 
     // Safety check.
     let stake_tokens =

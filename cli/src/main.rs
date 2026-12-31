@@ -75,8 +75,12 @@ async fn log_stake(
     println!("  authority: {}", authority);
     println!("  balance: {} ORE", format_ore(stake.balance));
     println!(
-        "  compound_fee_reserve: {} SOL",
-        format_sol(stake.compound_fee_reserve)
+        "  allow_permissionless_compound: {}",
+        stake.allow_permissionless_compound
+    );
+    println!(
+        "  legacy_compound_fee_reserve: {} SOL",
+        format_sol(stake.legacy_compound_fee_reserve)
     );
     println!("  last_claim_at: {}", stake.last_claim_at);
     println!("  last_deposit_at: {}", stake.last_deposit_at);
@@ -132,8 +136,12 @@ async fn log_stakes_by_authority(
         println!("  authority: {}", stake.authority);
         println!("  balance: {} ORE", format_ore(stake.balance));
         println!(
-            "  compound_fee_reserve: {} SOL",
-            format_sol(stake.compound_fee_reserve)
+            "  allow_permissionless_compound: {}",
+            stake.allow_permissionless_compound
+        );
+        println!(
+            "  legacy_compound_fee_reserve: {} SOL",
+            format_sol(stake.legacy_compound_fee_reserve)
         );
         println!("  last_claim_at: {}", stake.last_claim_at);
         println!("  last_deposit_at: {}", stake.last_deposit_at);
