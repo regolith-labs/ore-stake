@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use steel::*;
 
-use super::{OreAccount, Treasury, ONE_HOUR};
+use super::{OreAccount, Treasury, MIN_DISTRIBUTE_AMOUNT, ONE_HOUR};
 use crate::error::OreStakeError;
 
 /// Vesting account tracks reward vesting into the treasury.
@@ -54,10 +54,17 @@ impl Vesting {
         // Vest any unvested ORE into the treasury.
         self.vest(clock, treasury)?;
 
-        // Restart rather than rewind, so a new amount never speeds up ORE already vesting.
-        self.initial_amount = self.initial_amount - self.vested_amount + amount;
-        self.vested_amount = 0;
-        self.start_time = clock.unix_timestamp;
+        let end = self.start_time.saturating_add(ONE_HOUR);
+        let active = clock.unix_timestamp < end && self.vested_amount < self.initial_amount;
+        if amount < MIN_DISTRIBUTE_AMOUNT && active {
+            // Dust joins the current window so the clock cannot be pushed out.
+            self.initial_amount += amount;
+        } else {
+            // Restart rather than rewind, so a new amount never speeds up ORE already vesting.
+            self.initial_amount = self.initial_amount - self.vested_amount + amount;
+            self.vested_amount = 0;
+            self.start_time = clock.unix_timestamp;
+        }
         Ok(())
     }
 }
@@ -333,8 +340,9 @@ mod tests {
         let mut t = treasury(100);
         let now = ONE_HOUR / 2;
 
-        v.distribute(3600, &clock(now), &mut t).unwrap();
-        assert_eq!(v.initial_amount, 5400);
+        v.distribute(MIN_DISTRIBUTE_AMOUNT, &clock(now), &mut t)
+            .unwrap();
+        assert_eq!(v.initial_amount, 1800 + MIN_DISTRIBUTE_AMOUNT);
         assert_eq!(v.vested_amount, 0);
         assert_eq!(v.start_time, now);
 
@@ -347,8 +355,9 @@ mod tests {
         let mut t = treasury(100);
         let now = ONE_HOUR / 2;
 
-        v.distribute(3600, &clock(now), &mut t).unwrap();
-        assert_eq!(v.initial_amount, 5400);
+        v.distribute(MIN_DISTRIBUTE_AMOUNT, &clock(now), &mut t)
+            .unwrap();
+        assert_eq!(v.initial_amount, 1800 + MIN_DISTRIBUTE_AMOUNT);
         assert_eq!(v.vested_amount, 0);
         assert_eq!(t.rewards_factor, Numeric::from_fraction(1800, 100));
         assert_eq!(v.start_time, now);
@@ -358,7 +367,7 @@ mod tests {
     fn test_distribute_steady_inflow_vests_at_inflow_rate() {
         let mut v = vesting(0, 0);
         let mut t = treasury(100);
-        let amount = 3_600_000;
+        let amount = MIN_DISTRIBUTE_AMOUNT;
         let period = ONE_HOUR / 12;
         for i in 0..96 {
             let now = i * period;
@@ -374,19 +383,70 @@ mod tests {
     }
 
     #[test]
-    fn test_distribute_dust_never_speeds_vesting() {
-        let mut plain = vesting(3_600_000, 0);
-        let mut dusted = plain;
-        let mut t_plain = treasury(100);
-        let mut t_dust = treasury(100);
+    fn test_distribute_dust_keeps_active_window() {
+        let mut v = Vesting {
+            initial_amount: MIN_DISTRIBUTE_AMOUNT,
+            vested_amount: 0,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR / 2;
+        let dust = 26;
 
-        plain.vest(&clock(1), &mut t_plain).unwrap();
-        dusted.distribute(1, &clock(1), &mut t_dust).unwrap();
-        let paid_plain = plain.vest(&clock(2), &mut t_plain).unwrap();
-        let paid_dust = dusted.vest(&clock(2), &mut t_dust).unwrap();
-        assert!(paid_dust <= paid_plain);
+        v.distribute(dust, &clock(now), &mut t).unwrap();
+        assert_eq!(v.start_time, 0);
+        assert_eq!(v.initial_amount, MIN_DISTRIBUTE_AMOUNT + dust);
+        assert_eq!(v.vested_amount, MIN_DISTRIBUTE_AMOUNT / 2);
+        assert_eq!(
+            t.rewards_factor,
+            Numeric::from_fraction(MIN_DISTRIBUTE_AMOUNT / 2, 100)
+        );
 
-        let lump = 3_600_000u64;
+        let paid_at_end = v.vest(&clock(ONE_HOUR), &mut t).unwrap();
+        assert_eq!(paid_at_end, MIN_DISTRIBUTE_AMOUNT / 2 + dust);
+        assert_eq!(v.vested_amount, v.initial_amount);
+    }
+
+    #[test]
+    fn test_distribute_minimum_restarts_active_window() {
+        let mut v = Vesting {
+            initial_amount: MIN_DISTRIBUTE_AMOUNT,
+            vested_amount: 0,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR / 2;
+
+        v.distribute(MIN_DISTRIBUTE_AMOUNT, &clock(now), &mut t)
+            .unwrap();
+        assert_eq!(v.start_time, now);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(
+            v.initial_amount,
+            MIN_DISTRIBUTE_AMOUNT / 2 + MIN_DISTRIBUTE_AMOUNT
+        );
+    }
+
+    #[test]
+    fn test_distribute_dust_after_window_restarts() {
+        let mut v = Vesting {
+            initial_amount: MIN_DISTRIBUTE_AMOUNT,
+            vested_amount: MIN_DISTRIBUTE_AMOUNT,
+            start_time: 0,
+        };
+        let mut t = treasury(100);
+        let now = ONE_HOUR;
+        let dust = 26;
+
+        v.distribute(dust, &clock(now), &mut t).unwrap();
+        assert_eq!(v.initial_amount, dust);
+        assert_eq!(v.vested_amount, 0);
+        assert_eq!(v.start_time, now);
+    }
+
+    #[test]
+    fn test_distribute_dust_pings_do_not_defer_vesting() {
+        let lump = MIN_DISTRIBUTE_AMOUNT;
         let mut v = vesting(0, 0);
         let mut t = treasury(100);
         v.distribute(lump, &clock(0), &mut t).unwrap();
@@ -397,8 +457,11 @@ mod tests {
                 v.distribute(1, &clock(now), &mut t).unwrap();
             }
         }
-        let min_vested = ((lump as f64) * (1.0 - 1.0 / std::f64::consts::E)) as u64 - 3_600;
-        assert!(vested >= min_vested, "vested {vested} min {min_vested}");
+        // Restart-on-dust paid about 63% of the lump in the first hour.
+        // Keeping the window pays the lump plus every dust unit by the original end.
+        let dust_units = (ONE_HOUR - 1) as u64;
+        assert_eq!(vested, lump + dust_units);
+        assert!(vested > lump * 9 / 10);
     }
 
     #[test]

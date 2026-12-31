@@ -1,3 +1,5 @@
+use ore_mint_api::consts::ONE_ORE;
+
 /// The duration of one minute, in seconds.
 pub const ONE_MINUTE: i64 = 60;
 
@@ -15,3 +17,6 @@ pub const TREASURY: &[u8] = b"treasury";
 
 /// The seed of the vesting account PDA.
 pub const VESTING: &[u8] = b"vesting";
+
+/// The smallest Distribute that restarts the vesting window.
+pub const MIN_DISTRIBUTE_AMOUNT: u64 = ONE_ORE / 1000;
