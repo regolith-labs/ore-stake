@@ -3,12 +3,15 @@
 mod common;
 
 use common::{
-    assert_ix_error, check_invariants, fund_keypair, lamports, stake_tokens_address, warp_forward,
-    Harness,
+    assert_ix_error, check_invariants, ensure_ata, fund_keypair, lamports, replace_account,
+    stake_tokens_address, token_amount, warp_forward, Harness,
 };
 use ore_stake_api::consts::{ONE_DAY, ONE_HOUR};
-use steel::Numeric;
+use ore_stake_api::state::Stake;
+use steel::{Discriminator, Numeric};
+use steel_fuzz::solana_sdk::account::Account;
 use steel_fuzz::solana_sdk::instruction::InstructionError;
+use steel_fuzz::solana_sdk::native_token::LAMPORTS_PER_SOL;
 use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
 
@@ -204,4 +207,47 @@ fn compound_zero_rewards_is_ok_without_charging_fee() {
     assert_eq!(stake.rewards, 0);
     assert_eq!(stake.compound_fee_reserve, reserve_before);
     assert_eq!(lamports(&h.env, &compounder.pubkey()), compounder_before);
+}
+
+#[test]
+fn compound_rejects_forged_stake_at_non_pda_address() {
+    let (mut h, staker) = setup_compoundable(COMPOUND_FEE, COMPOUND_RESERVE);
+    let attacker = Keypair::new();
+    let forged = Stake {
+        authority: attacker.pubkey(),
+        balance: 0,
+        compound_fee: 1,
+        compound_fee_reserve: 1,
+        last_claim_at: 0,
+        last_deposit_at: 0,
+        last_withdraw_at: 0,
+        rewards_factor: Numeric::ZERO,
+        rewards: 2_000_000,
+        lifetime_rewards: 0,
+    };
+    let mut data = vec![0u8; Stake::SIZE];
+    data[0] = Stake::discriminator();
+    data[8..].copy_from_slice(bytemuck::bytes_of(&forged));
+    h.env.set_account(
+        attacker.pubkey(),
+        Account {
+            lamports: LAMPORTS_PER_SOL,
+            data,
+            owner: ore_stake_api::ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    );
+    let attacker_ata = ensure_ata(&mut h.env, &attacker.pubkey());
+    let treasury_before = h.treasury_tokens_balance();
+    let compounder = fund_keypair(&mut h.env);
+    let ix = ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey());
+    let ix = replace_account(&replace_account(&ix, 2, attacker.pubkey()), 3, attacker_ata);
+    assert_ix_error(
+        &h.env.execute_instruction(ix, &[&compounder]),
+        InstructionError::InvalidSeeds,
+        "compound forged stake at non-PDA address",
+    );
+    assert_eq!(token_amount(&h.env, &attacker_ata), 0);
+    assert_eq!(h.treasury_tokens_balance(), treasury_before);
 }
