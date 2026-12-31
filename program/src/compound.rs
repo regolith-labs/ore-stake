@@ -19,6 +19,7 @@ pub fn process_compound(accounts: &[AccountInfo<'_>], _data: &[u8]) -> ProgramRe
         .assert_mut(|s| s.compound_fee > 0)?
         .assert_mut(|s| s.compound_fee_reserve >= s.compound_fee)?
         .assert_mut(|s| s.last_claim_at + ONE_DAY < clock.unix_timestamp)?;
+    stake_info.has_seeds(&[STAKE, stake.authority.as_ref()], &ore_stake_api::ID)?;
     stake_tokens_info
         .is_writable()?
         .as_associated_token_account(stake_info.key, mint_info.key)?;
