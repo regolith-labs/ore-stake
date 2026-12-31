@@ -4,19 +4,19 @@ use ore_mint_api::consts::{MINT_ADDRESS, TOKEN_DECIMALS};
 use ore_stake_api::prelude::*;
 use solana_client::{
     nonblocking::rpc_client::RpcClient,
-    rpc_config::{RpcAccountInfoConfig, RpcProgramAccountsConfig},
+    rpc_config::RpcProgramAccountsConfig,
     rpc_filter::{Memcmp, RpcFilterType},
 };
 use solana_sdk::program_pack::Pack;
 use solana_sdk::{
+    account::Account,
     commitment_config::CommitmentConfig,
     compute_budget::ComputeBudgetInstruction,
-    native_token::lamports_to_sol,
     pubkey::Pubkey,
     signature::{read_keypair_file, Signer},
     transaction::Transaction,
 };
-use spl_token::amount_to_ui_amount;
+use spl_token::amount_to_ui_amount_string_trimmed;
 use steel::{AccountDeserialize, Clock};
 
 #[tokio::main]
@@ -26,7 +26,10 @@ async fn main() {
         read_keypair_file(&std::env::var("KEYPAIR").expect("Missing KEYPAIR env var")).unwrap();
 
     // Build transaction
-    let rpc = RpcClient::new(std::env::var("RPC").expect("Missing RPC env var"));
+    let rpc = RpcClient::new_with_commitment(
+        std::env::var("RPC").expect("Missing RPC env var"),
+        CommitmentConfig::finalized(),
+    );
     match std::env::var("COMMAND")
         .expect("Missing COMMAND env var")
         .as_str()
@@ -74,13 +77,10 @@ async fn log_stake(
     println!("Stake");
     println!("  address: {}", staker_address);
     println!("  authority: {}", authority);
-    println!(
-        "  balance: {} ORE",
-        amount_to_ui_amount(stake.balance, TOKEN_DECIMALS)
-    );
+    println!("  balance: {} ORE", format_ore(stake.balance));
     println!(
         "  compound_fee_reserve: {} SOL",
-        lamports_to_sol(stake.compound_fee_reserve)
+        format_sol(stake.compound_fee_reserve)
     );
     println!("  last_claim_at: {}", stake.last_claim_at);
     println!("  last_deposit_at: {}", stake.last_deposit_at);
@@ -89,13 +89,10 @@ async fn log_stake(
         "  rewards_factor: {}",
         stake.rewards_factor.to_i80f48().to_string()
     );
-    println!(
-        "  rewards: {} ORE",
-        amount_to_ui_amount(stake.rewards, TOKEN_DECIMALS)
-    );
+    println!("  rewards: {} ORE", format_ore(stake.rewards));
     println!(
         "  lifetime_rewards: {} ORE",
-        amount_to_ui_amount(stake.lifetime_rewards, TOKEN_DECIMALS)
+        format_ore(stake.lifetime_rewards)
     );
 
     Ok(())
@@ -110,10 +107,7 @@ async fn log_treasury(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         "  rewards_factor: {}",
         treasury.rewards_factor.to_i80f48().to_string()
     );
-    println!(
-        "  total_staked: {} ORE",
-        amount_to_ui_amount(treasury.total_staked, TOKEN_DECIMALS)
-    );
+    println!("  total_staked: {} ORE", format_ore(treasury.total_staked));
     Ok(())
 }
 
@@ -140,13 +134,10 @@ async fn log_stakes_by_authority(
         println!("Stake");
         println!("  address: {}", address);
         println!("  authority: {}", stake.authority);
-        println!(
-            "  balance: {} ORE",
-            amount_to_ui_amount(stake.balance, TOKEN_DECIMALS)
-        );
+        println!("  balance: {} ORE", format_ore(stake.balance));
         println!(
             "  compound_fee_reserve: {} SOL",
-            lamports_to_sol(stake.compound_fee_reserve)
+            format_sol(stake.compound_fee_reserve)
         );
         println!("  last_claim_at: {}", stake.last_claim_at);
         println!("  last_deposit_at: {}", stake.last_deposit_at);
@@ -155,21 +146,15 @@ async fn log_stakes_by_authority(
             "  rewards_factor: {}",
             stake.rewards_factor.to_i80f48().to_string()
         );
-        println!(
-            "  rewards: {} ORE",
-            amount_to_ui_amount(stake.rewards, TOKEN_DECIMALS)
-        );
+        println!("  rewards: {} ORE", format_ore(stake.rewards));
         println!(
             "  lifetime_rewards: {} ORE",
-            amount_to_ui_amount(stake.lifetime_rewards, TOKEN_DECIMALS)
+            format_ore(stake.lifetime_rewards)
         );
 
         rewards += stake.lifetime_rewards;
     }
-    println!(
-        "Total rewards: {} ORE",
-        amount_to_ui_amount(rewards, TOKEN_DECIMALS)
-    );
+    println!("Total rewards: {} ORE", format_ore(rewards));
 
     Ok(())
 }
@@ -192,9 +177,9 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
         })
         .collect();
 
-    // Batch fetch all ATAs in chunks of 1000, aggregating results into a single Vec.
+    // Batch fetch all ATAs in chunks of 100, aggregating results into a single Vec.
     let mut ata_accounts = Vec::with_capacity(ata_addresses.len());
-    for chunk in ata_addresses.chunks(1000) {
+    for chunk in ata_addresses.chunks(100) {
         let chunk_accounts = rpc.get_multiple_accounts(chunk).await?;
         ata_accounts.extend(chunk_accounts);
     }
@@ -204,6 +189,7 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
     let mut total_rewards: u64 = 0;
     let mut deposit_failures: Vec<(Pubkey, u64, u64)> = Vec::new();
     let mut pda_failures: Vec<(Pubkey, Pubkey)> = Vec::new();
+    let mut owner_failures: Vec<(Pubkey, Pubkey, Pubkey)> = Vec::new();
 
     for (i, (stake_address, mut stake)) in all_stakes.into_iter().enumerate() {
         // Verify PDA derivation.
@@ -240,6 +226,7 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
                 "  WARNING: Token account at {} has incorrect owner: {}, expected: {}",
                 stake_ata_pda, ata_authority, expected_owner
             );
+            owner_failures.push((stake_ata_pda, ata_authority, expected_owner));
         }
 
         if ata_balance < stake.balance {
@@ -252,33 +239,31 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
 
     // Fetch treasury token balance.
     let treasury_tokens_address = ore_stake_api::state::treasury_tokens_address();
-    let treasury_token_balance = match rpc.get_account(&treasury_tokens_address).await {
-        Ok(account) => spl_token::state::Account::unpack(&account.data)
-            .map(|t| t.amount)
-            .unwrap_or(0),
-        Err(_) => 0,
-    };
+    let treasury_token_account = rpc.get_account(&treasury_tokens_address).await?;
+    let treasury_token_balance =
+        spl_token::state::Account::unpack(&treasury_token_account.data)?.amount;
+
+    vesting.vest(&clock, &mut treasury)?;
+    let unvested = vesting.initial_amount - vesting.vested_amount;
+    let total_rewards_due = total_rewards + unvested;
 
     // Print results.
     println!();
     println!("=== Deposit Reserve Audit ===");
     println!(
         "  Total staked (sum of balances): {} ORE",
-        amount_to_ui_amount(total_balance, TOKEN_DECIMALS)
+        format_ore(total_balance)
     );
     println!(
         "  Treasury total_staked field:    {} ORE",
-        amount_to_ui_amount(treasury.total_staked, TOKEN_DECIMALS)
+        format_ore(treasury.total_staked)
     );
     if total_balance == treasury.total_staked {
         println!("  PASS: total_staked matches sum of stake balances");
     } else {
         println!(
             "  FAIL: mismatch! diff = {} ORE",
-            amount_to_ui_amount(
-                total_balance.abs_diff(treasury.total_staked),
-                TOKEN_DECIMALS
-            )
+            format_ore(total_balance.abs_diff(treasury.total_staked))
         );
     }
 
@@ -297,9 +282,9 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
             println!(
                 "    {} — balance: {} ORE, ATA holds: {} ORE, deficit: {} ORE",
                 address,
-                amount_to_ui_amount(*balance, TOKEN_DECIMALS),
-                amount_to_ui_amount(*ata_balance, TOKEN_DECIMALS),
-                amount_to_ui_amount(balance - ata_balance, TOKEN_DECIMALS),
+                format_ore(*balance),
+                format_ore(*ata_balance),
+                format_ore(balance - ata_balance),
             );
         }
     }
@@ -319,31 +304,51 @@ async fn audit_reserves(rpc: &RpcClient) -> Result<(), anyhow::Error> {
     }
 
     println!();
+    println!("=== Stake Token Owner Audit ===");
+    if owner_failures.is_empty() {
+        println!("  PASS: All stake token accounts are owned by their stake PDA");
+    } else {
+        println!(
+            "  FAIL: {} stake token account(s) with incorrect owner:",
+            owner_failures.len()
+        );
+        for (address, owner, expected) in &owner_failures {
+            println!("    {address} — owner: {owner}, expected: {expected}");
+        }
+    }
+
+    println!();
     println!("=== Rewards Reserve Audit ===");
     println!(
         "  Total rewards owed:      {} ORE",
-        amount_to_ui_amount(total_rewards, TOKEN_DECIMALS)
+        format_ore(total_rewards)
+    );
+    println!("  Unvested rewards:        {} ORE", format_ore(unvested));
+    println!(
+        "  Total rewards due:       {} ORE",
+        format_ore(total_rewards_due)
     );
     println!(
         "  Treasury token balance:  {} ORE",
-        amount_to_ui_amount(treasury_token_balance, TOKEN_DECIMALS)
+        format_ore(treasury_token_balance)
     );
-    if treasury_token_balance >= total_rewards {
+    if treasury_token_balance >= total_rewards_due {
         println!(
             "  PASS: Treasury can cover all rewards (surplus: {} ORE)",
-            amount_to_ui_amount(treasury_token_balance - total_rewards, TOKEN_DECIMALS)
+            format_ore(treasury_token_balance - total_rewards_due)
         );
     } else {
         println!(
             "  FAIL: Treasury cannot cover rewards (deficit: {} ORE)",
-            amount_to_ui_amount(total_rewards - treasury_token_balance, TOKEN_DECIMALS)
+            format_ore(total_rewards_due - treasury_token_balance)
         );
     }
 
     println!();
     let all_pass = deposit_failures.is_empty()
         && pda_failures.is_empty()
-        && treasury_token_balance >= total_rewards
+        && owner_failures.is_empty()
+        && treasury_token_balance >= total_rewards_due
         && total_balance == treasury.total_staked;
     if all_pass {
         println!("=== ALL AUDITS PASSED ===");
@@ -361,24 +366,12 @@ async fn get_all_stakes(rpc: &RpcClient) -> Result<Vec<(Pubkey, Stake)>, anyhow:
     ))];
     let config = RpcProgramAccountsConfig {
         filters: Some(filters),
-        account_config: RpcAccountInfoConfig {
-            commitment: Some(CommitmentConfig::confirmed()),
-            ..Default::default()
-        },
         ..Default::default()
     };
     let accounts = rpc
         .get_program_accounts_with_config(&ore_stake_api::ID, config)
         .await?;
-    let stakes = accounts
-        .into_iter()
-        .filter_map(|(pubkey, account)| {
-            Stake::try_from_bytes(&account.data)
-                .ok()
-                .map(|s| (pubkey, *s))
-        })
-        .collect();
-    Ok(stakes)
+    decode_stakes(accounts)
 }
 
 async fn get_stakes_by_authority(
@@ -393,24 +386,30 @@ async fn get_stakes_by_authority(
     ];
     let config = RpcProgramAccountsConfig {
         filters: Some(filters),
-        account_config: RpcAccountInfoConfig {
-            commitment: Some(CommitmentConfig::confirmed()),
-            ..Default::default()
-        },
         ..Default::default()
     };
     let accounts = rpc
         .get_program_accounts_with_config(&ore_stake_api::ID, config)
         .await?;
-    let stakes = accounts
-        .into_iter()
-        .filter_map(|(pubkey, account)| {
-            Stake::try_from_bytes(&account.data)
-                .ok()
-                .map(|s| (pubkey, *s))
-        })
-        .collect();
+    decode_stakes(accounts)
+}
+
+fn decode_stakes(accounts: Vec<(Pubkey, Account)>) -> Result<Vec<(Pubkey, Stake)>, anyhow::Error> {
+    let mut stakes = Vec::with_capacity(accounts.len());
+    for (pubkey, account) in accounts {
+        let stake = Stake::try_from_bytes(&account.data)
+            .map_err(|err| anyhow::anyhow!("failed to decode stake account {pubkey}: {err}"))?;
+        stakes.push((pubkey, *stake));
+    }
     Ok(stakes)
+}
+
+fn format_ore(amount: u64) -> String {
+    amount_to_ui_amount_string_trimmed(amount, TOKEN_DECIMALS)
+}
+
+fn format_sol(lamports: u64) -> String {
+    amount_to_ui_amount_string_trimmed(lamports, 9)
 }
 
 async fn get_clock(rpc: &RpcClient) -> Result<Clock, anyhow::Error> {
