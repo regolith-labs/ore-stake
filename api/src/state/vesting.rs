@@ -380,6 +380,7 @@ mod tests {
         let mut t_plain = treasury(100);
         let mut t_dust = treasury(100);
 
+        plain.vest(&clock(1), &mut t_plain).unwrap();
         dusted.distribute(1, &clock(1), &mut t_dust).unwrap();
         let paid_plain = plain.vest(&clock(2), &mut t_plain).unwrap();
         let paid_dust = dusted.vest(&clock(2), &mut t_dust).unwrap();
