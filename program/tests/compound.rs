@@ -1,4 +1,4 @@
-//! Compound happy path, guard failures, 1-day boundary, and zero-rewards path.
+//! Compound happy path, opt-in and opt-out guard, 1-day boundary, and zero-rewards.
 
 mod common;
 
@@ -15,17 +15,16 @@ use steel_fuzz::solana_sdk::native_token::LAMPORTS_PER_SOL;
 use steel_fuzz::solana_sdk::signature::Keypair;
 use steel_fuzz::solana_sdk::signer::Signer;
 
-const COMPOUND_FEE: u64 = 10_000;
-const COMPOUND_RESERVE: u64 = 50_000;
+const ALLOW: u64 = 1;
 const DEPOSIT: u64 = 100_000;
 const DIST: u64 = 50_000;
 
-fn setup_compoundable(fee: u64, reserve: u64) -> (Harness, Keypair) {
+fn setup_compoundable(allow: u64) -> (Harness, Keypair) {
     let mut h = Harness::new(1, 1_000_000, 5_000_000);
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, fee, reserve),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, allow),
         &[&staker],
     );
 
@@ -39,11 +38,18 @@ fn setup_compoundable(fee: u64, reserve: u64) -> (Harness, Keypair) {
 }
 
 #[test]
-fn compound_happy_path_moves_rewards_and_pays_fee() {
-    let (mut h, staker) = setup_compoundable(COMPOUND_FEE, COMPOUND_RESERVE);
+fn compound_happy_path_moves_rewards_without_paying_signer() {
+    let (mut h, staker) = setup_compoundable(ALLOW);
     let compounder = fund_keypair(&mut h.env);
     let stake_addr = ore_stake_api::state::stake_pda(staker.pubkey()).0;
     let stake_tokens = stake_tokens_address(&staker.pubkey());
+
+    let mut account = h.env.get_account(&stake_addr).expect("stake account");
+    let mut stake_account: Stake = bytemuck::pod_read_unaligned(&account.data[8..]);
+    stake_account.buffer = 50_000;
+    account.data[8..].copy_from_slice(bytemuck::bytes_of(&stake_account));
+    account.lamports += 50_000;
+    h.env.set_account(stake_addr, account);
 
     let stake_before = h.stake_of(&staker.pubkey()).expect("stake");
     let treasury_before = h.treasury();
@@ -51,7 +57,6 @@ fn compound_happy_path_moves_rewards_and_pays_fee() {
     let stake_ata_before = common::token_amount(&h.env, &stake_tokens);
     let compounder_lamports_before = lamports(&h.env, &compounder.pubkey());
     let stake_lamports_before = lamports(&h.env, &stake_addr);
-    let reserve_before = stake_before.compound_fee_reserve;
 
     h.exec_ok(
         ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey()),
@@ -73,31 +78,18 @@ fn compound_happy_path_moves_rewards_and_pays_fee() {
         stake_ata_before + compounded
     );
     assert_eq!(h.treasury_tokens_balance(), vault_before - compounded);
-    assert_eq!(stake.compound_fee_reserve, reserve_before - COMPOUND_FEE);
     assert_eq!(
         lamports(&h.env, &compounder.pubkey()),
-        compounder_lamports_before + COMPOUND_FEE
+        compounder_lamports_before
     );
-    assert_eq!(
-        lamports(&h.env, &stake_addr),
-        stake_lamports_before - COMPOUND_FEE
-    );
-
-    let rent_min = h
-        .env
-        .svm()
-        .minimum_balance_for_rent_exemption(h.env.get_account(&stake_addr).unwrap().data.len());
-    assert!(
-        lamports(&h.env, &stake_addr) >= rent_min,
-        "stake must remain rent-exempt after fee"
-    );
+    assert_eq!(lamports(&h.env, &stake_addr), stake_lamports_before);
 
     check_invariants(&h.env, &[staker.pubkey()], Numeric::ZERO).expect("invariants");
 }
 
 #[test]
-fn compound_rejects_zero_compound_fee() {
-    let (mut h, staker) = setup_compoundable(0, 0);
+fn compound_rejects_without_opt_in() {
+    let (mut h, staker) = setup_compoundable(0);
     let compounder = fund_keypair(&mut h.env);
     assert_ix_error(
         &h.env.execute_instruction(
@@ -105,22 +97,40 @@ fn compound_rejects_zero_compound_fee() {
             &[&compounder],
         ),
         InstructionError::InvalidAccountData,
-        "compound_fee == 0",
+        "allow_permissionless_compound == 0",
+    );
+    assert_ix_error(
+        &h.env.execute_instruction(
+            ore_stake_api::sdk::compound(staker.pubkey(), staker.pubkey()),
+            &[&staker],
+        ),
+        InstructionError::InvalidAccountData,
+        "owner compound without opt-in",
     );
 }
 
 #[test]
-fn compound_rejects_insufficient_fee_reserve() {
-    let (mut h, staker) = setup_compoundable(COMPOUND_FEE, COMPOUND_FEE / 2);
+fn compound_follows_flag_from_latest_deposit() {
+    let (mut h, staker) = setup_compoundable(ALLOW);
+    let payer = h.env.payer().insecure_clone();
     let compounder = fund_keypair(&mut h.env);
-    assert_ix_error(
-        &h.env.execute_instruction(
-            ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey()),
-            &[&compounder],
-        ),
-        InstructionError::InvalidAccountData,
-        "compound_fee_reserve < compound_fee",
+    let ix = ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey());
+
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 1, 0),
+        &[&staker],
     );
+    assert_ix_error(
+        &h.env.execute_instruction(ix.clone(), &[&compounder]),
+        InstructionError::InvalidAccountData,
+        "compound after owner opted out",
+    );
+
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 1, u64::MAX),
+        &[&staker],
+    );
+    h.exec_ok(ix, &[&compounder]);
 }
 
 #[test]
@@ -129,13 +139,7 @@ fn compound_rejects_before_one_day_and_succeeds_at_boundary() {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(
-            staker.pubkey(),
-            payer.pubkey(),
-            DEPOSIT,
-            COMPOUND_FEE,
-            COMPOUND_RESERVE,
-        ),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW),
         &[&staker],
     );
 
@@ -163,30 +167,19 @@ fn compound_rejects_before_one_day_and_succeeds_at_boundary() {
     clock.unix_timestamp = stake.last_claim_at + ONE_DAY + 1;
     h.env.set_clock(clock);
 
-    let reserve_before = h
-        .stake_of(&staker.pubkey())
-        .expect("stake")
-        .compound_fee_reserve;
     h.exec_ok(ix, &[&compounder]);
     let stake = h.stake_of(&staker.pubkey()).expect("stake");
-    assert_eq!(stake.compound_fee_reserve, reserve_before - COMPOUND_FEE);
     assert_eq!(stake.rewards, 0);
     assert!(stake.balance > DEPOSIT);
 }
 
 #[test]
-fn compound_zero_rewards_is_ok_without_charging_fee() {
+fn compound_zero_rewards_is_ok_without_paying_signer() {
     let mut h = Harness::new(1, 1_000_000, 5_000_000);
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(
-            staker.pubkey(),
-            payer.pubkey(),
-            DEPOSIT,
-            COMPOUND_FEE,
-            COMPOUND_RESERVE,
-        ),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW),
         &[&staker],
     );
     warp_forward(&mut h.env, ONE_DAY + 1);
@@ -195,7 +188,6 @@ fn compound_zero_rewards_is_ok_without_charging_fee() {
     let compounder_before = lamports(&h.env, &compounder.pubkey());
     let stake_before = h.stake_of(&staker.pubkey()).expect("stake");
     let balance_before = stake_before.balance;
-    let reserve_before = stake_before.compound_fee_reserve;
 
     h.exec_ok(
         ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey()),
@@ -205,19 +197,18 @@ fn compound_zero_rewards_is_ok_without_charging_fee() {
     let stake = h.stake_of(&staker.pubkey()).expect("stake");
     assert_eq!(stake.balance, balance_before);
     assert_eq!(stake.rewards, 0);
-    assert_eq!(stake.compound_fee_reserve, reserve_before);
     assert_eq!(lamports(&h.env, &compounder.pubkey()), compounder_before);
 }
 
 #[test]
 fn compound_rejects_forged_stake_at_non_pda_address() {
-    let (mut h, staker) = setup_compoundable(COMPOUND_FEE, COMPOUND_RESERVE);
+    let (mut h, staker) = setup_compoundable(ALLOW);
     let attacker = Keypair::new();
     let forged = Stake {
         authority: attacker.pubkey(),
         balance: 0,
-        compound_fee: 1,
-        compound_fee_reserve: 1,
+        allow_permissionless_compound: 1,
+        buffer: 1,
         last_claim_at: 0,
         last_deposit_at: 0,
         last_withdraw_at: 0,

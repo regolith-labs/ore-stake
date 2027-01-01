@@ -118,24 +118,14 @@ fn generate_step(
                 if bal < fund_target {
                     common::mint_ore_to(env, &state.payer, &ata, fund_target - bal + 10_000);
                 }
-                let compound_fee = if rng.gen_bool(0.3) {
-                    rng.gen_range(1_000..20_000u64)
-                } else {
-                    0
-                };
-                let compound_fee_deposit = if compound_fee > 0 {
-                    compound_fee.saturating_mul(3)
-                } else {
-                    0
-                };
+                let allow_permissionless_compound = if rng.gen_bool(0.3) { 1 } else { 0 };
                 return Some(GeneratedStep {
                     label: format!("deposit-s{staker_idx}-amt{amount}"),
                     instructions: vec![ore_stake_api::sdk::deposit(
                         staker.pubkey(),
                         state.payer.pubkey(),
                         amount,
-                        compound_fee,
-                        compound_fee_deposit,
+                        allow_permissionless_compound,
                     )],
                     signers: vec![staker],
                 });
@@ -207,7 +197,7 @@ fn generate_step(
                     continue;
                 }
                 let stake = stake.unwrap();
-                if stake.compound_fee == 0 || stake.compound_fee_reserve < stake.compound_fee {
+                if stake.allow_permissionless_compound == 0 {
                     continue;
                 }
                 let mut clock: Clock = env.clock();
@@ -288,8 +278,7 @@ fn run_sequence(seed: u64, max_steps: usize) {
     };
 
     let boot = state.stakers[0].insecure_clone();
-    let boot_ix =
-        ore_stake_api::sdk::deposit(boot.pubkey(), state.payer.pubkey(), 100_000, 5_000, 20_000);
+    let boot_ix = ore_stake_api::sdk::deposit(boot.pubkey(), state.payer.pubkey(), 100_000, 1);
     assert!(harness.env.execute_instruction(boot_ix, &[&boot]).is_ok());
     let rf = check_invariants(&harness.env, &state.authorities(), Numeric::ZERO)
         .expect("bootstrap invariants");
@@ -321,7 +310,7 @@ fn happy_path_deposit_distribute_claim_withdraw_close() {
 
     let mut rf = Numeric::ZERO;
     for (staker, amt) in [(&s0, 200_000u64), (&s1, 300_000u64)] {
-        let ix = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt, 0, 0);
+        let ix = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt, 0);
         assert!(h.env.execute_instruction(ix, &[staker]).is_ok());
         rf = check_invariants(&h.env, &authorities, rf).unwrap();
     }

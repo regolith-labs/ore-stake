@@ -12,7 +12,7 @@ A staking protocol for ORE holders to receive a share of protocol revenues.
 
 - [`Claim`](program/src/claim.rs) – Claims accrued staking rewards.
 - [`Close`](program/src/close.rs) – Closes a stake account and reclaims rent.
-- [`Compound`](program/src/compound.rs) – Compounds accrued rewards back into the stake deposit.
+- [`Compound`](program/src/compound.rs) – Compounds accrued rewards back into the stake deposit. Anyone may call it when the stake has opted in.
 - [`Deposit`](program/src/deposit.rs) – Deposits ORE into a stake account.
 - [`Distribute`](program/src/distribute.rs) – Distributes ORE to the treasury for vesting to stakers.
 - [`Init`](program/src/init.rs) – Initializes the program (treasury, treasury token account, and vesting account).
@@ -20,7 +20,7 @@ A staking protocol for ORE holders to receive a share of protocol revenues.
 - [`Withdraw`](program/src/withdraw.rs) – Withdraws ORE from a stake account.
 
 ## State
-- [`Stake`](api/src/state/stake.rs) – A user's staking position (balance, rewards, compound fee settings).
+- [`Stake`](api/src/state/stake.rs) – A user's staking position (balance, rewards, permissionless-compound flag).
 - [`Treasury`](api/src/state/treasury.rs) – Singleton tracking the global rewards factor and total staked amount.
 - [`Vesting`](api/src/state/vesting.rs) – Singleton tracking the current reward vesting schedule.
 

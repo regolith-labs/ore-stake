@@ -18,7 +18,7 @@ fn setup_staked() -> (Harness, Keypair) {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 0, 0),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 0),
         &[&staker],
     );
     (h, staker)
@@ -33,7 +33,7 @@ fn wrong_mint_rejected_across_instructions() {
     install_dummy_mint(&mut h.env, &fake_mint);
 
     let deposit = replace_account(
-        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0, 0),
+        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0),
         2,
         fake_mint,
     );
@@ -107,7 +107,7 @@ fn wrong_token_program_rejected_across_instructions() {
     let wrong = system_program::id();
 
     let deposit = replace_account(
-        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0, 0),
+        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0),
         9,
         wrong,
     );
@@ -181,7 +181,7 @@ fn wrong_token_accounts_rejected() {
     let stake_tokens = stake_tokens_address(&staker.pubkey());
 
     let deposit = replace_account(
-        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0, 0),
+        &ore_stake_api::sdk::deposit(staker.pubkey(), h.env.payer_pubkey(), 1_000, 0),
         3,
         other_ata,
     );

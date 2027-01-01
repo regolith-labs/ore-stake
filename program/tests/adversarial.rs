@@ -32,7 +32,7 @@ use steel_fuzz::{
 };
 
 fn deposit_ix(signer: &Keypair, payer: &Keypair, amount: u64) -> Instruction {
-    ore_stake_api::sdk::deposit(signer.pubkey(), payer.pubkey(), amount, 0, 0)
+    ore_stake_api::sdk::deposit(signer.pubkey(), payer.pubkey(), amount, 0)
 }
 
 fn setup_with_stake() -> (Harness, Keypair) {
@@ -307,8 +307,7 @@ fn compound_adversarial_account_validation() {
     let payer = h.env.payer().insecure_clone();
     let compounder = common::fund_keypair(&mut h.env);
 
-    let deposit =
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 10_000, 50_000);
+    let deposit = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 100_000, 1);
     assert!(h.env.execute_instruction(deposit, &[&staker]).is_ok());
 
     let distributor = h.distributor.insecure_clone();

@@ -4,8 +4,8 @@ Read before changing anything here. The launcher follows the ORE engineering pla
 
 ## What this repo is, and is not
 Staking program: ORE holders deposit into a stake account and earn a share of protocol revenue (Distribute from bury, liq harvest and similar). Instructions: Log, Init, Distribute, Deposit, Withdraw, Claim, Compound, Close.
-- `api/` is the published SDK crate `ore-stake-api` (0.3.0), `program/` is the SBF program, `cli/` is the client. Program ID `stakecNP3FpiExZPCgZfqRgumVzi6dNqnfrjwXyTgeH`.
-- Depends on `steel` 4.0.9, `ore-mint-api` 0.1.3. Depended on by `ore`, `ore-liq`, `ore-lst`, and `ore-api` at 0.3.0. `x100-app` pins 0.3.0 and still carries a deprecated 0.2.5 client. `regolith-labs/ore-cli` still pins 0.2.5.
+- `api/` is the published SDK crate `ore-stake-api` (0.4.0), `program/` is the SBF program, `cli/` is the client. Program ID `stakecNP3FpiExZPCgZfqRgumVzi6dNqnfrjwXyTgeH`.
+- Depends on `steel` 4.0.9, `ore-mint-api` 0.1.3. Depended on by `ore`, `ore-liq`, `ore-lst`, and `ore-api` at 0.3.0. `x100-app` pins 0.3.0 and still carries a deprecated 0.2.5 client. `regolith-labs/ore-cli` pins 0.3.0 and hand-builds Deposit.
 - It is NOT the HTTP API, the UI, or the framework (`steel`).
 
 ## Neighbors: what to change where
@@ -19,7 +19,7 @@ Staking program: ORE holders deposit into a stake account and earn a share of pr
 ## Local build and test
 - rustc 1.88.0 (pinned by `rust-toolchain.toml`).
 - `localnet.sh` here is the copied ore script (loads the ore program, not stake).
-- `cargo test --locked` runs the unit tests in `api/` (31 pass). Say what you actually ran.
+- `cargo test --locked` runs the unit tests in `api/` (35 pass). Say what you actually ran.
 
 ## Risk tier
 **High.** On-chain program: funds, rewards or minting. Changes only for a real issue, and any change to instructions, account layouts, constants or math goes to the maintainer as a spec before code. The maintainer upgrades the program; you never do. Reward math and custody of staked ORE: be extra careful with `rewards_factor`.

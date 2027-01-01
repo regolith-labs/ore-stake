@@ -14,11 +14,11 @@ pub struct Stake {
     /// The balance of this stake account.
     pub balance: u64,
 
-    /// The lamport fee to pay for auto-compounding bots.
-    pub compound_fee: u64,
+    /// Nonzero allows anyone to call Compound on this stake. Zero means Compound is rejected.
+    pub allow_permissionless_compound: u64,
 
-    /// The lamport reserve to pay auto-compounding fees.
-    pub compound_fee_reserve: u64,
+    /// Unused. Not guaranteed zero: older stakes may hold a stale value.
+    pub buffer: u64,
 
     /// The timestamp of last claim.
     pub last_claim_at: i64,
@@ -156,8 +156,8 @@ mod tests {
         Stake {
             authority: Pubkey::default(),
             balance,
-            compound_fee: 0,
-            compound_fee_reserve: 0,
+            allow_permissionless_compound: 0,
+            buffer: 0,
             last_claim_at: 0,
             last_deposit_at: 0,
             last_withdraw_at: 0,
