@@ -1,4 +1,4 @@
-//! Compound happy path, opt-in guard, 1-day boundary, zero-rewards, and the ignored legacy Deposit arg.
+//! Compound happy path, opt-in guard, 1-day boundary, and zero-rewards.
 
 mod common;
 
@@ -24,9 +24,10 @@ fn setup_compoundable(allow: u64) -> (Harness, Keypair) {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, allow, 0),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
         &[&staker],
     );
+    h.set_allow_permissionless_compound(&staker.pubkey(), allow);
 
     let distributor = h.distributor.insecure_clone();
     h.exec_ok(
@@ -45,9 +46,9 @@ fn compound_happy_path_moves_rewards_without_paying_signer() {
     let stake_tokens = stake_tokens_address(&staker.pubkey());
 
     let mut account = h.env.get_account(&stake_addr).expect("stake account");
-    let mut legacy: Stake = bytemuck::pod_read_unaligned(&account.data[8..]);
-    legacy.legacy_compound_fee_reserve = 50_000;
-    account.data[8..].copy_from_slice(bytemuck::bytes_of(&legacy));
+    let mut stake_account: Stake = bytemuck::pod_read_unaligned(&account.data[8..]);
+    stake_account.buffer = 50_000;
+    account.data[8..].copy_from_slice(bytemuck::bytes_of(&stake_account));
     account.lamports += 50_000;
     h.env.set_account(stake_addr, account);
 
@@ -115,9 +116,10 @@ fn compound_rejects_before_one_day_and_succeeds_at_boundary() {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW, 0),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
         &[&staker],
     );
+    h.set_allow_permissionless_compound(&staker.pubkey(), ALLOW);
 
     let distributor = h.distributor.insecure_clone();
     h.exec_ok(
@@ -155,9 +157,10 @@ fn compound_zero_rewards_is_ok_without_paying_signer() {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW, 0),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
         &[&staker],
     );
+    h.set_allow_permissionless_compound(&staker.pubkey(), ALLOW);
     warp_forward(&mut h.env, ONE_DAY + 1);
 
     let compounder = fund_keypair(&mut h.env);
@@ -177,28 +180,6 @@ fn compound_zero_rewards_is_ok_without_paying_signer() {
 }
 
 #[test]
-fn deposit_does_not_collect_legacy_compound_fee_deposit() {
-    let mut h = Harness::new(1, 1_000_000, 5_000_000);
-    let staker = h.stakers[0].insecure_clone();
-    let payer = h.env.payer().insecure_clone();
-    let stake_addr = ore_stake_api::state::stake_pda(staker.pubkey()).0;
-
-    h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW, 50_000),
-        &[&staker],
-    );
-
-    let stake = h.stake_of(&staker.pubkey()).expect("stake");
-    assert_eq!(stake.allow_permissionless_compound, ALLOW);
-    assert_eq!(stake.legacy_compound_fee_reserve, 0);
-    let rent_min = h
-        .env
-        .svm()
-        .minimum_balance_for_rent_exemption(h.env.get_account(&stake_addr).unwrap().data.len());
-    assert_eq!(lamports(&h.env, &stake_addr), rent_min);
-}
-
-#[test]
 fn compound_rejects_forged_stake_at_non_pda_address() {
     let (mut h, staker) = setup_compoundable(ALLOW);
     let attacker = Keypair::new();
@@ -206,7 +187,7 @@ fn compound_rejects_forged_stake_at_non_pda_address() {
         authority: attacker.pubkey(),
         balance: 0,
         allow_permissionless_compound: 1,
-        legacy_compound_fee_reserve: 1,
+        buffer: 1,
         last_claim_at: 0,
         last_deposit_at: 0,
         last_withdraw_at: 0,

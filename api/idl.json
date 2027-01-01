@@ -152,8 +152,6 @@
             },
             "docs": [
                 "Deposits ORE into a staking account.",
-                "allowPermissionlessCompound: 0 disables Compound; nonzero lets anyone call Compound.",
-                "legacyCompoundFeeDeposit is ignored and collects no lamports.",
                 "Stake PDA seeds: [\"stake\", signer].",
                 "Vesting PDA seeds: [\"vesting\"]."
             ],
@@ -227,14 +225,6 @@
             "args": [
                 {
                     "name": "amount",
-                    "type": "u64"
-                },
-                {
-                    "name": "allowPermissionlessCompound",
-                    "type": "u64"
-                },
-                {
-                    "name": "legacyCompoundFeeDeposit",
                     "type": "u64"
                 }
             ]
@@ -562,7 +552,7 @@
                         "type": "u64"
                     },
                     {
-                        "name": "legacy_compound_fee_reserve",
+                        "name": "buffer",
                         "type": "u64"
                     },
                     {

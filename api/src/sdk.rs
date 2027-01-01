@@ -24,13 +24,7 @@ pub fn program_log(accounts: &[AccountInfo], msg: &[u8]) -> Result<(), ProgramEr
     )
 }
 
-pub fn deposit(
-    signer: Pubkey,
-    payer: Pubkey,
-    amount: u64,
-    allow_permissionless_compound: u64,
-    legacy_compound_fee_deposit: u64,
-) -> Instruction {
+pub fn deposit(signer: Pubkey, payer: Pubkey, amount: u64) -> Instruction {
     let mint_address = MINT_ADDRESS;
     let stake_address = stake_pda(signer).0;
     let stake_tokens_address = get_associated_token_address(&stake_address, &MINT_ADDRESS);
@@ -55,8 +49,6 @@ pub fn deposit(
         ],
         data: Deposit {
             amount: amount.to_le_bytes(),
-            allow_permissionless_compound: allow_permissionless_compound.to_le_bytes(),
-            legacy_compound_fee_deposit: legacy_compound_fee_deposit.to_le_bytes(),
         }
         .to_bytes(),
     }

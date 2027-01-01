@@ -78,10 +78,7 @@ async fn log_stake(
         "  allow_permissionless_compound: {}",
         stake.allow_permissionless_compound != 0
     );
-    println!(
-        "  legacy_compound_fee_reserve: {} SOL",
-        format_sol(stake.legacy_compound_fee_reserve)
-    );
+    println!("  buffer: {}", stake.buffer);
     println!("  last_claim_at: {}", stake.last_claim_at);
     println!("  last_deposit_at: {}", stake.last_deposit_at);
     println!("  last_withdraw_at: {}", stake.last_withdraw_at);
@@ -139,10 +136,7 @@ async fn log_stakes_by_authority(
             "  allow_permissionless_compound: {}",
             stake.allow_permissionless_compound != 0
         );
-        println!(
-            "  legacy_compound_fee_reserve: {} SOL",
-            format_sol(stake.legacy_compound_fee_reserve)
-        );
+        println!("  buffer: {}", stake.buffer);
         println!("  last_claim_at: {}", stake.last_claim_at);
         println!("  last_deposit_at: {}", stake.last_deposit_at);
         println!("  last_withdraw_at: {}", stake.last_withdraw_at);
@@ -400,10 +394,6 @@ fn decode_stakes(accounts: Vec<(Pubkey, Account)>) -> Result<Vec<(Pubkey, Stake)
 
 fn format_ore(amount: u64) -> String {
     amount_to_ui_amount_string_trimmed(amount, TOKEN_DECIMALS)
-}
-
-fn format_sol(lamports: u64) -> String {
-    amount_to_ui_amount_string_trimmed(lamports, 9)
 }
 
 async fn get_clock(rpc: &RpcClient) -> Result<Clock, anyhow::Error> {

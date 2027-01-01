@@ -17,8 +17,8 @@ pub struct Stake {
     /// Nonzero allows anyone to call Compound on this stake. Zero means Compound is rejected.
     pub allow_permissionless_compound: u64,
 
-    /// Unused leftover from the retired compound-fee reserve.
-    pub legacy_compound_fee_reserve: u64,
+    /// Reserved.
+    pub buffer: u64,
 
     /// The timestamp of last claim.
     pub last_claim_at: i64,
@@ -157,7 +157,7 @@ mod tests {
             authority: Pubkey::default(),
             balance,
             allow_permissionless_compound: 0,
-            legacy_compound_fee_reserve: 0,
+            buffer: 0,
             last_claim_at: 0,
             last_deposit_at: 0,
             last_withdraw_at: 0,
