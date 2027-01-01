@@ -152,6 +152,7 @@
             },
             "docs": [
                 "Deposits ORE into a staking account.",
+                "allowPermissionlessCompound: 0 disables Compound; nonzero lets anyone call Compound.",
                 "Stake PDA seeds: [\"stake\", signer].",
                 "Vesting PDA seeds: [\"vesting\"]."
             ],
@@ -225,6 +226,10 @@
             "args": [
                 {
                     "name": "amount",
+                    "type": "u64"
+                },
+                {
+                    "name": "allowPermissionlessCompound",
                     "type": "u64"
                 }
             ]

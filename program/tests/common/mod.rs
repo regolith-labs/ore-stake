@@ -248,10 +248,6 @@ impl Harness {
         try_read_account(&self.env, &ore_stake_api::state::stake_pda(*authority).0)
     }
 
-    pub fn set_allow_permissionless_compound(&mut self, authority: &Pubkey, allow: u64) {
-        set_allow_permissionless_compound(&mut self.env, authority, allow);
-    }
-
     pub fn exec_ok(&mut self, ix: Instruction, signers: &[&Keypair]) {
         let outcome = self.env.execute_instruction(ix, signers);
         assert!(
@@ -405,15 +401,6 @@ pub fn assert_ix_error(outcome: &TxOutcome, expected: InstructionError, label: &
 pub fn stake_tokens_address(authority: &Pubkey) -> Pubkey {
     let stake = ore_stake_api::state::stake_pda(*authority).0;
     spl_associated_token_account::get_associated_token_address(&stake, &MINT_ADDRESS)
-}
-
-pub fn set_allow_permissionless_compound(env: &mut FuzzEnv, authority: &Pubkey, allow: u64) {
-    let stake_addr = ore_stake_api::state::stake_pda(*authority).0;
-    let mut account = env.get_account(&stake_addr).expect("stake account");
-    let mut stake: Stake = bytemuck::pod_read_unaligned(&account.data[8..]);
-    stake.allow_permissionless_compound = allow;
-    account.data[8..].copy_from_slice(bytemuck::bytes_of(&stake));
-    env.set_account(stake_addr, account);
 }
 
 pub fn install_dummy_mint(env: &mut FuzzEnv, mint: &Pubkey) {

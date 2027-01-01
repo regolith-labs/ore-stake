@@ -15,7 +15,7 @@ use steel_fuzz::solana_sdk::signer::Signer;
 fn deposit(h: &mut Harness, staker: &Keypair, amount: u64) {
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amount),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amount, 0),
         &[staker],
     );
 }

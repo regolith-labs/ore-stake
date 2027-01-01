@@ -7,6 +7,7 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
     // Parse data.
     let args = Deposit::try_from_bytes(data)?;
     let amount = u64::from_le_bytes(args.amount);
+    let allow_permissionless_compound = u64::from_le_bytes(args.allow_permissionless_compound);
 
     // Load accounts.
     let clock = Clock::get()?;
@@ -86,6 +87,8 @@ pub fn process_deposit(accounts: &[AccountInfo<'_>], data: &[u8]) -> ProgramResu
         token_program,
         amount,
     )?;
+
+    stake.allow_permissionless_compound = allow_permissionless_compound;
 
     // Safety check.
     let stake_tokens =

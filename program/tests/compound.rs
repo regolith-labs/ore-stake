@@ -24,10 +24,9 @@ fn setup_compoundable(allow: u64) -> (Harness, Keypair) {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, allow),
         &[&staker],
     );
-    h.set_allow_permissionless_compound(&staker.pubkey(), allow);
 
     let distributor = h.distributor.insecure_clone();
     h.exec_ok(
@@ -116,10 +115,9 @@ fn compound_rejects_before_one_day_and_succeeds_at_boundary() {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW),
         &[&staker],
     );
-    h.set_allow_permissionless_compound(&staker.pubkey(), ALLOW);
 
     let distributor = h.distributor.insecure_clone();
     h.exec_ok(
@@ -157,10 +155,9 @@ fn compound_zero_rewards_is_ok_without_paying_signer() {
     let staker = h.stakers[0].insecure_clone();
     let payer = h.env.payer().insecure_clone();
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), DEPOSIT, ALLOW),
         &[&staker],
     );
-    h.set_allow_permissionless_compound(&staker.pubkey(), ALLOW);
     warp_forward(&mut h.env, ONE_DAY + 1);
 
     let compounder = fund_keypair(&mut h.env);

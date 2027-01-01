@@ -50,7 +50,7 @@ fn distribute_twice_same_second_preserves_solvency() {
     let authorities = [staker.pubkey()];
 
     h.exec_ok(
-        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 200_000),
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 200_000, 0),
         &[&staker],
     );
     let mut rf = check_invariants(&h.env, &authorities, Numeric::ZERO).unwrap();
@@ -87,7 +87,7 @@ fn distribute_mid_hour_extend_preserves_invariants() {
 
     for (staker, amt) in [(&s0, 100_000u64), (&s1, 100_000u64)] {
         h.exec_ok(
-            ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt),
+            ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt, 0),
             &[staker],
         );
     }
@@ -131,7 +131,7 @@ fn empty_pool_mid_vesting_reproduction() {
     const DIST_AMT: u64 = 36_000;
 
     h.exec_ok(
-        ore_stake_api::sdk::deposit(s0.pubkey(), payer.pubkey(), STAKE_AMT),
+        ore_stake_api::sdk::deposit(s0.pubkey(), payer.pubkey(), STAKE_AMT, 0),
         &[&s0],
     );
     let mut rf = check_invariants(&h.env, &authorities, Numeric::ZERO).unwrap();
@@ -171,7 +171,7 @@ fn empty_pool_mid_vesting_reproduction() {
     assert_eq!(vesting_after.start_time, start);
 
     h.exec_ok(
-        ore_stake_api::sdk::deposit(s1.pubkey(), payer.pubkey(), STAKE_AMT),
+        ore_stake_api::sdk::deposit(s1.pubkey(), payer.pubkey(), STAKE_AMT, 0),
         &[&s1],
     );
     rf = check_invariants(&h.env, &authorities, rf).unwrap();

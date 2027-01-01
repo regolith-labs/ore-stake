@@ -118,16 +118,14 @@ fn generate_step(
                 if bal < fund_target {
                     common::mint_ore_to(env, &state.payer, &ata, fund_target - bal + 10_000);
                 }
-                if stake.is_some() {
-                    let allow = if rng.gen_bool(0.3) { 1 } else { 0 };
-                    common::set_allow_permissionless_compound(env, &staker.pubkey(), allow);
-                }
+                let allow_permissionless_compound = if rng.gen_bool(0.3) { 1 } else { 0 };
                 return Some(GeneratedStep {
                     label: format!("deposit-s{staker_idx}-amt{amount}"),
                     instructions: vec![ore_stake_api::sdk::deposit(
                         staker.pubkey(),
                         state.payer.pubkey(),
                         amount,
+                        allow_permissionless_compound,
                     )],
                     signers: vec![staker],
                 });
@@ -280,9 +278,8 @@ fn run_sequence(seed: u64, max_steps: usize) {
     };
 
     let boot = state.stakers[0].insecure_clone();
-    let boot_ix = ore_stake_api::sdk::deposit(boot.pubkey(), state.payer.pubkey(), 100_000);
+    let boot_ix = ore_stake_api::sdk::deposit(boot.pubkey(), state.payer.pubkey(), 100_000, 1);
     assert!(harness.env.execute_instruction(boot_ix, &[&boot]).is_ok());
-    common::set_allow_permissionless_compound(&mut harness.env, &boot.pubkey(), 1);
     let rf = check_invariants(&harness.env, &state.authorities(), Numeric::ZERO)
         .expect("bootstrap invariants");
     state.rewards_factor.set(rf);
@@ -313,7 +310,7 @@ fn happy_path_deposit_distribute_claim_withdraw_close() {
 
     let mut rf = Numeric::ZERO;
     for (staker, amt) in [(&s0, 200_000u64), (&s1, 300_000u64)] {
-        let ix = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt);
+        let ix = ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), amt, 0);
         assert!(h.env.execute_instruction(ix, &[staker]).is_ok());
         rf = check_invariants(&h.env, &authorities, rf).unwrap();
     }
