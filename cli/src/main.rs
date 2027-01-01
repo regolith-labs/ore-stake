@@ -76,7 +76,7 @@ async fn log_stake(
     println!("  balance: {} ORE", format_ore(stake.balance));
     println!(
         "  allow_permissionless_compound: {}",
-        stake.allow_permissionless_compound
+        stake.allow_permissionless_compound != 0
     );
     println!(
         "  legacy_compound_fee_reserve: {} SOL",
@@ -137,7 +137,7 @@ async fn log_stakes_by_authority(
         println!("  balance: {} ORE", format_ore(stake.balance));
         println!(
             "  allow_permissionless_compound: {}",
-            stake.allow_permissionless_compound
+            stake.allow_permissionless_compound != 0
         );
         println!(
             "  legacy_compound_fee_reserve: {} SOL",

@@ -44,6 +44,13 @@ fn compound_happy_path_moves_rewards_without_paying_signer() {
     let stake_addr = ore_stake_api::state::stake_pda(staker.pubkey()).0;
     let stake_tokens = stake_tokens_address(&staker.pubkey());
 
+    let mut account = h.env.get_account(&stake_addr).expect("stake account");
+    let mut legacy: Stake = bytemuck::pod_read_unaligned(&account.data[8..]);
+    legacy.legacy_compound_fee_reserve = 50_000;
+    account.data[8..].copy_from_slice(bytemuck::bytes_of(&legacy));
+    account.lamports += 50_000;
+    h.env.set_account(stake_addr, account);
+
     let stake_before = h.stake_of(&staker.pubkey()).expect("stake");
     let treasury_before = h.treasury();
     let vault_before = h.treasury_tokens_balance();
