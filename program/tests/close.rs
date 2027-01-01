@@ -94,11 +94,10 @@ fn close_returns_donated_tokens_and_refunds_rent() {
         recipient_before + DONATION
     );
     let gained = lamports(&h.env, &staker.pubkey()).saturating_sub(signer_before);
-    assert!(
-        gained + 10_000 >= stake_lamports + stake_token_lamports,
-        "expected rent refund ≈ {}+{}, gained {gained} (fee allowance 10k)",
-        stake_lamports,
-        stake_token_lamports
+    assert_eq!(
+        gained,
+        stake_lamports + stake_token_lamports,
+        "Close must refund the stake account lamports plus the stake token account lamports"
     );
 }
 

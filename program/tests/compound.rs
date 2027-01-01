@@ -1,4 +1,4 @@
-//! Compound happy path, opt-in guard, 1-day boundary, and zero-rewards.
+//! Compound happy path, opt-in and opt-out guard, 1-day boundary, and zero-rewards.
 
 mod common;
 
@@ -107,6 +107,30 @@ fn compound_rejects_without_opt_in() {
         InstructionError::InvalidAccountData,
         "owner compound without opt-in",
     );
+}
+
+#[test]
+fn compound_follows_flag_from_latest_deposit() {
+    let (mut h, staker) = setup_compoundable(ALLOW);
+    let payer = h.env.payer().insecure_clone();
+    let compounder = fund_keypair(&mut h.env);
+    let ix = ore_stake_api::sdk::compound(compounder.pubkey(), staker.pubkey());
+
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 1, 0),
+        &[&staker],
+    );
+    assert_ix_error(
+        &h.env.execute_instruction(ix.clone(), &[&compounder]),
+        InstructionError::InvalidAccountData,
+        "compound after owner opted out",
+    );
+
+    h.exec_ok(
+        ore_stake_api::sdk::deposit(staker.pubkey(), payer.pubkey(), 1, u64::MAX),
+        &[&staker],
+    );
+    h.exec_ok(ix, &[&compounder]);
 }
 
 #[test]

@@ -17,7 +17,7 @@ pub struct Stake {
     /// Nonzero allows anyone to call Compound on this stake. Zero means Compound is rejected.
     pub allow_permissionless_compound: u64,
 
-    /// Reserved.
+    /// Unused. Not guaranteed zero: older stakes may hold a stale value.
     pub buffer: u64,
 
     /// The timestamp of last claim.

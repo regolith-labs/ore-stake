@@ -78,7 +78,6 @@ async fn log_stake(
         "  allow_permissionless_compound: {}",
         stake.allow_permissionless_compound != 0
     );
-    println!("  buffer: {}", stake.buffer);
     println!("  last_claim_at: {}", stake.last_claim_at);
     println!("  last_deposit_at: {}", stake.last_deposit_at);
     println!("  last_withdraw_at: {}", stake.last_withdraw_at);
@@ -136,7 +135,6 @@ async fn log_stakes_by_authority(
             "  allow_permissionless_compound: {}",
             stake.allow_permissionless_compound != 0
         );
-        println!("  buffer: {}", stake.buffer);
         println!("  last_claim_at: {}", stake.last_claim_at);
         println!("  last_deposit_at: {}", stake.last_deposit_at);
         println!("  last_withdraw_at: {}", stake.last_withdraw_at);
